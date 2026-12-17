@@ -25,3 +25,10 @@ def test_iris_pages_load_local_design_fonts_through_the_phone_proxy():
         assert '/static/design/fonts.css' in html
     assert "/static/design/fonts.css" in config
     assert "/static/fonts/*" in config
+
+
+def test_phone_page_does_not_link_to_admin_controls():
+    page = (Path(__file__).resolve().parents[2]
+            / "waku/ops/static/iris.html").read_text(encoding="utf-8")
+
+    assert 'href="/iris/admin"' not in page
