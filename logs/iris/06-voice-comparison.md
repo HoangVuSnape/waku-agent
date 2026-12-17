@@ -1,0 +1,12 @@
+# Iris 06 verification log
+
+Ticket: [06 — Choose a voice on the Android speaker](../../.scratch/iris/issues/06-voice-comparison.md)
+
+## 2026-12-18
+
+- Reviewed the ten mixed Vietnamese-English prompts and the scoring procedure in `../../.scratch/iris/voice-trial.md`.
+- Confirmed the phone page uses the browser's installed speech synthesis voices and chooses a voice by language (`../../waku/ops/static/iris.js`). The available voices depend on the Android browser/device and have not been enumerated on this PC.
+- No clean user voice sample is present in the task materials. No cloning model, synthesis, or similarity score was attempted.
+- No Android device is available in this environment for matched-volume playback or listener review. No latency, RAM, or swap measurements were collected for candidate engines.
+- The ten-prompt test and speech-only pronunciation controls are ready from ticket 05; they are not evidence that either candidate voice passed listening review.
+- Result: acceptance remains open. Keep this ticket in `Draft` until the clean voice sample is supplied and ticket 05's Android listening work is available. Next: render both candidate voices for all ten prompts on Android, log per-word and transition scores plus latency/resource measurements, then ask the user to review independently.
