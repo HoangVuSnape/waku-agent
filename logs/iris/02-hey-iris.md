@@ -12,3 +12,4 @@ Ticket: [02 — Call Iris without touching Android](../../.scratch/iris/issues/0
 - Ruff check on dashboard and affected evals — pass.
 - Static-assets eval collection is blocked on the Windows cp1252 decode of an existing UTF-8 dashboard asset. This is recorded in ticket 01's log.
 - Android microphone, false activation rate, wake misses, greeting playback and self-trigger behaviour — not run. Requires the phone and authenticated HTTPS access.
+- The user confirmed the first trial can use the foreground mobile-web flow: browser audio is transcribed by Waku, then the wake phrase is matched. This does not satisfy device-side or locked-screen detection; ticket 04 remains separate.
