@@ -111,6 +111,15 @@ dictionary. The displayed transcript and chat history always keep the original
 text. Each entry maps the original phrase to spoken text and a `vi-VN` or
 `en-US` voice language.
 
+## Authenticated Android phone route
+
+The Waku dashboard is unauthenticated and should stay on loopback. To serve
+only the Iris phone page and its voice endpoints over authenticated HTTPS, use
+the [Caddy phone-route guide](../deploy/iris/README.md) and its allowlisted
+example. It uses an internal CA, so install that CA's root certificate on the
+Android phone before entering the Basic Auth password. The example has not yet
+been run on the user's Linux host.
+
 ## Share one memory with your other agents (Waku Memory)
 
 Waku's own memory is local. Each fact is also written to `~/.waku/memory/`,

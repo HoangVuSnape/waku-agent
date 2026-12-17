@@ -1,0 +1,16 @@
+from pathlib import Path
+
+
+def test_iris_proxy_uses_tls_auth_and_only_forwards_phone_routes():
+    config = (Path(__file__).resolve().parents[2]
+              / "deploy/iris/Caddyfile.example").read_text(encoding="utf-8")
+
+    assert "admin off" in config
+    assert "auto_https disable_redirects" in config
+    assert "tls internal" in config
+    assert "basic_auth" in config
+    assert "reverse_proxy 127.0.0.1:7777" in config
+    assert "/iris/admin" not in config
+    assert "/api/iris/permissions" not in config
+    assert "/api/iris/pronunciations" not in config
+    assert 'respond "Not found" 404' in config
