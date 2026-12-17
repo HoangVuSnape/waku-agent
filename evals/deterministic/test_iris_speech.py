@@ -1,4 +1,7 @@
+import io
+import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -76,6 +79,39 @@ def test_pronunciation_dictionary_is_validated_and_persisted_per_waku_home(tmp_p
 def test_pronunciation_dictionary_rejects_invalid_voice_languages(tmp_path):
     with pytest.raises(ValueError, match="vi-VN or en-US"):
         save_pronunciations(tmp_path, {"SQL": {"spoken": "ess cue ell", "lang": "fr-FR"}})
+
+
+def test_pronunciation_admin_routes_read_and_save_the_current_waku_home(monkeypatch, tmp_path):
+    from waku.ops import dashboard
+
+    home = tmp_path / "home"
+    other_home = tmp_path / "other"
+    home.mkdir()
+    other_home.mkdir()
+    monkeypatch.setattr(dashboard, "load_settings", lambda: SimpleNamespace(home=home))
+
+    def invoke(method, path, payload=None):
+        raw = json.dumps(payload or {}).encode()
+        handler = object.__new__(dashboard.Handler)
+        handler.path = path
+        handler.rfile = io.BytesIO(raw)
+        handler.headers = {"Content-Length": str(len(raw))}
+        captured = {}
+        handler._send = lambda body, content_type, **kwargs: captured.update(
+            body=body, content_type=content_type
+        )
+        getattr(handler, method)()
+        return json.loads(captured["body"])
+
+    updated = {"SQL": {"spoken": "ess cue ell", "lang": "en-US"}}
+    assert invoke("do_POST", "/api/iris/pronunciations", {"pronunciations": updated}) == {
+        "ok": True, "pronunciations": updated
+    }
+    assert invoke("do_GET", "/api/iris/pronunciations") == {
+        "pronunciations": updated
+    }
+    assert load_pronunciations(home) == updated
+    assert load_pronunciations(other_home) == {}
 
 
 def test_voice_pages_keep_the_original_reply_and_select_corrections_by_url_mode():
