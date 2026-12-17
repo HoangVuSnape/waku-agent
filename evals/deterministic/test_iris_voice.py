@@ -214,6 +214,20 @@ def test_handsfree_toggle_exposes_microphone_state_and_stops_the_track():
     assert 'handsfreeStatus.textContent = "Đang chờ Hey Iris";' in source
 
 
+def test_handsfree_script_does_not_redeclare_the_push_to_talk_global():
+    root = Path(__file__).resolve().parents[2] / "waku/ops/static"
+    push_to_talk = (root / "iris.js").read_text(encoding="utf-8")
+    handsfree = (root / "iris-handsfree.js").read_text(encoding="utf-8")
+
+    # Classic script tags share a global lexical scope. A same-named top-level
+    # const makes the second file fail at parse time before its wake listener
+    # can register, even though `node --check` succeeds on each file alone.
+    assert "const correctedSpeech =" in push_to_talk
+    assert "const handsfreeCorrectedSpeech =" in handsfree
+    assert "const correctedSpeech =" not in handsfree
+    assert "corrected: handsfreeCorrectedSpeech" in handsfree
+
+
 def test_speech_correction_mode_is_opt_in_and_preserves_the_source_text(tmp_path):
     from waku.gateway.voice_text import save_pronunciations
 

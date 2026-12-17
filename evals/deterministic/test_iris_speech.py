@@ -116,11 +116,13 @@ def test_pronunciation_admin_routes_read_and_save_the_current_waku_home(monkeypa
 
 def test_voice_pages_keep_the_original_reply_and_select_corrections_by_url_mode():
     root = Path(__file__).resolve().parents[2] / "waku/ops/static"
-    for filename, reply_target in (("iris.js", "reply"),
-                                   ("iris-handsfree.js", "handsfreeReply")):
+    for filename, reply_target, speech_setting in (
+        ("iris.js", "reply", "correctedSpeech"),
+        ("iris-handsfree.js", "handsfreeReply", "handsfreeCorrectedSpeech"),
+    ):
         source = (root / filename).read_text(encoding="utf-8")
         assert 'get("pronunciation") === "corrected"' in source
-        assert "body: JSON.stringify({text, corrected: correctedSpeech})" in source
+        assert f"body: JSON.stringify({{text, corrected: {speech_setting}}})" in source
         assert f"{reply_target}.textContent = answer;" in source
 
 
