@@ -3,6 +3,7 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 
+from evals.helpers import ScriptedClient, make_waku
 from waku.ops import dashboard
 
 
@@ -68,6 +69,24 @@ def test_stop_phrase_closes_followup_window(monkeypatch):
     assert dashboard.iris_wake_result("Cảm ơn em") == {
         "matched": False, "message": "", "stop": True
     }
+
+
+def test_iris_session_restores_previous_turn_for_followup_context(tmp_path):
+    app = make_waku(tmp_path, client=ScriptedClient([]))
+    try:
+        app.memory.log_chat(
+            "Hôm nay anh có lịch đi chơi ngày 24/12 không?",
+            "Anh có chuyến đi chơi ngày 24/12.",
+            session_id="iris", source="voice",
+        )
+        app.session.switch("iris")
+
+        assert app.session.history == [
+            {"role": "user", "content": "Hôm nay anh có lịch đi chơi ngày 24/12 không?"},
+            {"role": "assistant", "content": "Anh có chuyến đi chơi ngày 24/12."},
+        ]
+    finally:
+        app.close()
 
 
 def test_voice_failure_is_searchable_in_iris_history(monkeypatch):
@@ -137,6 +156,21 @@ def test_handsfree_discards_stale_audio_on_network_change():
     assert 'body: encodeHandsfreeWav(frames, rate), signal: controller.signal' in source
     assert 'body: JSON.stringify({message}), signal' in source
     assert "if (signal.aborted) return;" in source
+
+
+def test_handsfree_followup_window_expires_and_requires_a_new_wake():
+    source = (Path(__file__).resolve().parents[2]
+              / "waku/ops/static/iris-handsfree.js").read_text(encoding="utf-8")
+    process = source.split("async function processHandsfreePhrase", 1)[1].split(
+        "async function askHandsfreeIris", 1)[0]
+    arm = source.split("function armIrisFollowup() {", 1)[1].split(
+        "async function speakHandsfree", 1)[0]
+
+    assert "Date.now() < irisFollowupUntil" in process
+    assert "if (!wake.matched) return;" in process
+    assert "irisFollowupUntil = Date.now() + 8000;" in arm
+    assert "irisFollowupUntil = 0;" in arm
+    assert 'fetch("/api/iris/cancel", {method: "POST"})' in arm
 
 
 def test_admin_permissions_payload_exposes_the_pending_red_warning(tmp_path, monkeypatch):

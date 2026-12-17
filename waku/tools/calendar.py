@@ -548,6 +548,7 @@ def make_list_tool(conn: sqlite3.Connection, home: Path | None = None) -> Tool:
 
     def list_events(start: str = "", end: str = "", limit: int = 20) -> str:
         sections: list[str] = []
+        failures: list[str] = []
         checked: list[str] = []
 
         if home is not None:
@@ -556,9 +557,14 @@ def make_list_tool(conn: sqlite3.Connection, home: Path | None = None) -> Tool:
             if is_connected(home):
                 checked.append("Google Calendar")
                 g = list_google_events(home, start, end, limit)
-                # A "no events" sentence is not a section; only real rows are.
-                if g and not g.startswith(("No Google", "Google Calendar unavailable")):
+                # A successful empty result is distinct from any read failure.
+                # Event rows always carry the exact [google:id] source label.
+                if g.startswith("No Google Calendar events"):
+                    pass
+                elif g and all(line.startswith("[google:") for line in g.splitlines()):
                     sections.append("From Google Calendar:\n" + g)
+                else:
+                    failures.append("Google Calendar read failed. Its contents are unknown.")
 
         checked.append("waku's local calendar")
         local = local_events(start, end, limit)
@@ -566,7 +572,13 @@ def make_list_tool(conn: sqlite3.Connection, home: Path | None = None) -> Tool:
             sections.append("From waku's local calendar (events waku created):\n" + local)
 
         if sections:
-            return "\n\n".join(sections)
+            return "\n\n".join([*sections, *failures])
+        if failures:
+            return "\n\n".join([
+                *failures,
+                ("No matching events were found in Waku's local calendar. "
+                 "Google Calendar status is unknown."),
+            ])
         window = f" between {start} and {end}" if (start or end) else ""
         # Name every source that was actually consulted. "Your calendar is clear"
         # is only honest if the user knows WHICH calendars that covers.

@@ -6,6 +6,7 @@ Ticket: [01 — Android calendar voice round trip](../../.scratch/iris/issues/01
 
 - Ruff 0.16.0 check on dashboard and eval files — pass. All checks passed.
 - Focused deterministic evals for Iris voice, dashboard routes, static assets and conversation lists — pass. 20 passed.
+- Calendar read evals distinguish successful event rows, a confirmed empty Google result and Google failure; a failed read is not reported as an empty calendar — pass (`evals/deterministic/test_list_events.py`).
 - Node JavaScript syntax check — pass.
 - Project Engine memory validator — pass. 38 skills, links and memory validated.
 - Full deterministic eval collection — blocked on this Windows host. Collection lacks hosted optional dependencies, POSIX geteuid is unavailable, and an existing static-composer import decodes UTF-8 as cp1252. The project status says Windows is not in CI. Focused affected evals pass.

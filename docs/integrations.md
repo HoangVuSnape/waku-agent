@@ -94,9 +94,11 @@ Nothing secret ever needs to live in the repo: the client file is read once by
 `gcloud`, and the credentials it mints land in `~/.config/gcloud/`. (`.gitignore`
 also blocks `credentials.json` and `*token*.json` as a second line of defence.)
 
-The target defaults to the signed-in user's `primary` calendar; set
-`WAKU_GOOGLE_CALENDAR_ID` for another calendar. `list_events` still reads the
-local database. Google failures never roll back the local event, and attendee
+The event-write target defaults to the signed-in user's `primary` calendar; set
+`WAKU_GOOGLE_CALENDAR_ID` for another calendar. `list_events` reads the primary
+Google calendar when connected and Waku's local calendar. If the Google read
+fails, Waku reports that its contents are unknown instead of saying the day is
+empty. A Google write failure never rolls back the local event, and attendee
 notifications are suppressed (`sendUpdates=none`).
 
 ## Share one memory with your other agents (Waku Memory)
