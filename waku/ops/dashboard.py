@@ -114,7 +114,7 @@ def chat_stream(message: str, emit, *, session_id: str | None = None,
     global _pending_voice_action
     with agent_lock:
         agent = get_agent()
-        previous_session = agent.session.session_id
+        previous_session = agent.session.session_id if session_id else None
         try:
             if session_id:
                 agent.session.switch(session_id)
@@ -155,7 +155,7 @@ def chat_stream(message: str, emit, *, session_id: str | None = None,
             else:
                 maybe_rotate_session(agent)
             start = datetime.now(UTC)
-            original_tools = agent.tools
+            original_tools = agent.tools if source == "voice" else None
             if source == "voice":
                 from waku.gateway.voice_actions import (
                     VoiceToolView,
@@ -184,7 +184,8 @@ def chat_stream(message: str, emit, *, session_id: str | None = None,
             try:
                 result = agent.respond(message, observer=observer, source=source, stream=True)
             finally:
-                agent.tools = original_tools
+                if source == "voice":
+                    agent.tools = original_tools
             latency_ms = int((datetime.now(UTC) - start).total_seconds() * 1000)
         finally:
             if session_id:
