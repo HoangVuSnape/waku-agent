@@ -5,6 +5,7 @@ const handsfreeReply = document.getElementById("reply");
 let handsfreeContext = null, handsfreeStream = null, handsfreeProcessor = null;
 let handsfreeFrames = [], handsfreeQuiet = 0, handsfreeBusy = false;
 let irisFollowupUntil = 0, irisSpeaking = false;
+let irisFollowupTimer = null;
 
 handsfreeButton.addEventListener("click", async () => {
   if (handsfreeStream) {
@@ -69,6 +70,8 @@ async function processHandsfreePhrase(frames, rate) {
     }).then(response => response.json());
     if (wake.stop) {
       irisFollowupUntil = 0;
+      clearTimeout(irisFollowupTimer);
+      await fetch("/api/iris/cancel", {method: "POST"});
       handsfreeStatus.textContent = "Đang chờ Hey Iris";
       return;
     }
@@ -80,9 +83,9 @@ async function processHandsfreePhrase(frames, rate) {
     if (!wake.matched) return;
 
     handsfreeTranscript.textContent = transcription.text;
-    irisFollowupUntil = Date.now() + 8000;
     if (wake.message) await askHandsfreeIris(wake.message);
     else await speakHandsfree("Chào anh Vũ, anh cần gì không?");
+    armIrisFollowup();
   } catch (error) {
     handsfreeReply.textContent = error.message;
   } finally {
@@ -120,8 +123,19 @@ async function askHandsfreeIris(message) {
   }
   if (!answer) throw new Error("Waku trả lời rỗng");
   handsfreeReply.textContent = answer;
-  irisFollowupUntil = Date.now() + 8000;
   await speakHandsfree(answer);
+  armIrisFollowup();
+}
+
+function armIrisFollowup() {
+  clearTimeout(irisFollowupTimer);
+  irisFollowupUntil = Date.now() + 8000;
+  irisFollowupTimer = setTimeout(async () => {
+    if (Date.now() >= irisFollowupUntil) {
+      irisFollowupUntil = 0;
+      await fetch("/api/iris/cancel", {method: "POST"});
+    }
+  }, 8000);
 }
 
 async function speakHandsfree(text) {
@@ -152,6 +166,9 @@ async function speakHandsfree(text) {
 }
 
 function stopHandsfree() {
+  clearTimeout(irisFollowupTimer);
+  irisFollowupUntil = 0;
+  void fetch("/api/iris/cancel", {method: "POST"});
   if (handsfreeProcessor) handsfreeProcessor.disconnect();
   if (handsfreeStream) handsfreeStream.getTracks().forEach(track => track.stop());
   if (handsfreeContext) void handsfreeContext.close();

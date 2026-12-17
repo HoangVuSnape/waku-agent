@@ -3,6 +3,7 @@ const button = document.getElementById("talk");
 const statusLine = document.getElementById("status");
 const transcript = document.getElementById("transcript");
 const reply = document.getElementById("reply");
+let irisPttExpiry = null;
 
 button.addEventListener("click", async () => {
   if (stream) return finishRecording();
@@ -64,7 +65,11 @@ async function finishRecording() {
     statusLine.textContent = "Đang hỏi Waku";
     const answer = await askIris(result.text);
     reply.textContent = answer;
-    speak(answer);
+    await speak(answer);
+    clearTimeout(irisPttExpiry);
+    irisPttExpiry = setTimeout(
+      () => fetch("/api/iris/cancel", {method: "POST"}), 8000
+    );
     statusLine.textContent = "Sẵn sàng";
   } catch (error) {
     reply.textContent = error.message;

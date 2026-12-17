@@ -66,6 +66,7 @@ PORT = 7777
 # served as-is by this stdlib server — no build step, no framework. Edit those
 # to change the UI; edit this file to change the server/API.
 STATIC = Path(__file__).resolve().parent / "static"
+_pending_voice_event: dict | None = None
 
 
 def chat(message: str) -> dict:
@@ -110,16 +111,60 @@ def chat_stream(message: str, emit, *, session_id: str | None = None,
             events.append({"kind": kind, **ev})
         emit(kind, ev)
 
+    global _pending_voice_event
     with agent_lock:
         agent = get_agent()
         previous_session = agent.session.session_id
         try:
             if session_id:
                 agent.session.switch(session_id)
+                if source == "voice" and _pending_voice_event is not None:
+                    from waku.gateway.voice_actions import confirmation_intent
+
+                    if time.monotonic() - _pending_voice_event["created_at"] > 120:
+                        _pending_voice_event = None
+                    intent = confirmation_intent(message)
+                    if intent and _pending_voice_event is not None:
+                        pending = _pending_voice_event["args"]
+                        _pending_voice_event = None
+                        if intent == "confirm":
+                            tool = agent.tools.get("create_event")
+                            if tool is None:
+                                reply = "I could not create that event because calendar writing is unavailable."
+                            else:
+                                reply = tool.fn(**pending)
+                        else:
+                            reply = "I cancelled the event proposal. Nothing was changed."
+                        agent.session.add_exchange(message, reply, source=source,
+                                                  meta={"action": "create_event", "confirmed":
+                                                        intent == "confirm"})
+                        emit("done", {"reply": reply, "tools": [], "used": [],
+                                      "iterations": 0, "latency_ms": 0,
+                                      "model": agent.settings.model})
+                        return
+                    _pending_voice_event = None
             else:
                 maybe_rotate_session(agent)
             start = datetime.now(UTC)
-            result = agent.respond(message, observer=observer, source=source, stream=True)
+            original_tools = agent.tools
+            if source == "voice":
+                from waku.gateway.voice_actions import VoiceToolView, event_summary
+
+                def propose_event(args):
+                    global _pending_voice_event
+                    _pending_voice_event = {
+                        "args": dict(args),
+                        "created_at": time.monotonic(),
+                    }
+                    return ("PROPOSAL ONLY. Do not claim that the event was created. "
+                            "Read this proposal to the user and request explicit confirmation. "
+                            + event_summary(args))
+
+                agent.tools = VoiceToolView(original_tools, propose_event)
+            try:
+                result = agent.respond(message, observer=observer, source=source, stream=True)
+            finally:
+                agent.tools = original_tools
             latency_ms = int((datetime.now(UTC) - start).total_seconds() * 1000)
         finally:
             if session_id:
@@ -1264,6 +1309,12 @@ class Handler(BaseHTTPRequestHandler):
             payload = json.loads(self.rfile.read(length) or "{}")
             out = {"segments": speech_segments(str(payload.get("text") or ""))}
             self._send(json.dumps(out).encode(), "application/json")
+            return
+        if self.path == "/api/iris/cancel":
+            global _pending_voice_event
+            with agent_lock:
+                _pending_voice_event = None
+            self._send(json.dumps({"ok": True}).encode(), "application/json")
             return
         # /api/voice takes a raw audio blob, not JSON — handle it first.
         if self.path == "/api/voice":

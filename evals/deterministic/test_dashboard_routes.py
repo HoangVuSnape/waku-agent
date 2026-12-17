@@ -46,6 +46,7 @@ POST_ROUTES = {
     "/api/turn-evals/judge",
     "/api/iris/wake",
     "/api/iris/speech",
+    "/api/iris/cancel",
 }
 
 # Paths served on GET, either exactly or as a prefix.
