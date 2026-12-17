@@ -63,3 +63,25 @@ def test_stop_phrase_closes_followup_window(monkeypatch):
     assert dashboard.iris_wake_result("Cảm ơn em") == {
         "matched": False, "message": "", "stop": True
     }
+
+
+def test_voice_failure_is_searchable_in_iris_history(monkeypatch):
+    saved = []
+
+    class Memory:
+        def log_chat(self, *args, **kwargs):
+            saved.append((args, kwargs))
+
+    monkeypatch.setattr(
+        dashboard, "get_agent", lambda: SimpleNamespace(memory=Memory())
+    )
+    dashboard.record_iris_failure("Hôm nay có lịch gì?", "response", RuntimeError("private detail"))
+    args, kwargs = saved[0]
+    assert args[0] == "Hôm nay có lịch gì?"
+    assert "RuntimeError" in args[1]
+    assert "private detail" not in args[1]
+    assert kwargs["session_id"] == "iris"
+    assert kwargs["source"] == "voice"
+    assert kwargs["meta"] == {
+        "status": "error", "stage": "response", "error_type": "RuntimeError"
+    }

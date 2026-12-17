@@ -828,6 +828,22 @@ def iris_wake_result(text: str) -> dict:
     return {"matched": True, "message": message, "stop": False}
 
 
+def record_iris_failure(message: str, stage: str, error: Exception) -> None:
+    """Put a safe, searchable failure marker in Iris's dashboard conversation."""
+    with agent_lock:
+        agent = get_agent()
+        if agent.memory is not None:
+            agent.memory.log_chat(
+                message,
+                f"Iris could not complete this request during {stage} "
+                f"({type(error).__name__}).",
+                session_id="iris",
+                source="voice",
+                meta={"status": "error", "stage": stage,
+                      "error_type": type(error).__name__},
+            )
+
+
 def _thread_history(conn, sid: str) -> list[dict]:
     """The ONE way to load a thread for the chat dock: role + content + the
     per-turn meta (gate/stats/tools/model) so every card renders in full.
@@ -1300,6 +1316,7 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 chat_stream(message, emit, session_id="iris", source="voice")
             except Exception as exc:
+                record_iris_failure(message, "response", exc)
                 emit("done", {"error": error_text(exc)})
             return
         # /api/compare/stream races several models, emitting each result as it lands.
