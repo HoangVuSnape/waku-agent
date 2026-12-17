@@ -871,29 +871,36 @@ def transcribe_audio(raw: bytes) -> dict:
 
 
 def iris_wake_result(text: str) -> dict:
-    """Match a locally transcribed utterance against Iris's configured wake phrase."""
-    from waku.gateway.voice import matches_wake
-
+    """Match an explicit Iris wake prefix without fuzzy ambient-speech hits."""
     phrase = os.getenv("WAKU_WAKE_WORD", "hey iris,hey irys").strip()
     heard = text.strip()
     import unicodedata
 
-    normalized = re.sub(
-        r"[^a-z0-9 ]", "", unicodedata.normalize("NFKD", heard.casefold())
-    ).strip()
+    def words(value: str) -> list[str]:
+        normalized = unicodedata.normalize("NFKD", value.casefold())
+        return re.sub(r"[^a-z0-9 ]", "", normalized).split()
+
+    heard_words = words(heard)
+    normalized = " ".join(heard_words)
     stop_phrases = {"stop", "stop listening", "thoi", "thoi em", "xong roi",
-                    "cam on", "cam on em", "that's all", "goodbye"}
+                    "cam on", "cam on em", "thats all", "goodbye"}
     if normalized in stop_phrases:
         return {"matched": False, "message": "", "stop": True}
-    if not heard or not matches_wake(heard, phrase):
-        return {"matched": False, "message": "", "stop": False}
-    message = heard
     for variant in phrase.split(","):
-        cleaned = variant.strip()
-        if cleaned and message.lower().startswith(cleaned.lower()):
-            message = message[len(cleaned):].lstrip(" ,.!?—-")
-            break
-    return {"matched": True, "message": message, "stop": False}
+        tokens = words(variant)
+        if not tokens or heard_words[:len(tokens)] != tokens:
+            continue
+        between_words = r"[\s,;:.!?—-]+".join(map(re.escape, tokens))
+        prefix = re.compile(
+            r"^\s*" + between_words + r"(?=$|[^\w])[\s,;:.!?—-]*",
+            re.IGNORECASE,
+        )
+        match = prefix.match(heard)
+        if match:
+            return {"matched": True,
+                    "message": heard[match.end():].lstrip(" ,.!?—-"),
+                    "stop": False}
+    return {"matched": False, "message": "", "stop": False}
 
 
 def record_iris_failure(message: str, stage: str, error: Exception) -> None:

@@ -3,6 +3,8 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 from evals.helpers import ScriptedClient, make_waku, response, text_block
 from waku.ops import dashboard
 
@@ -50,6 +52,29 @@ def test_wake_phrase_matches_and_removes_prefix(monkeypatch):
     }
 
 
+def test_wake_match_accepts_only_explicit_transcribed_variants_at_the_start(monkeypatch):
+    monkeypatch.setenv("WAKU_WAKE_WORD", "hey iris,hey irys")
+    assert dashboard.iris_wake_result("Hey, Iris! Hôm nay anh có lịch gì?") == {
+        "matched": True, "message": "Hôm nay anh có lịch gì?", "stop": False
+    }
+    assert dashboard.iris_wake_result("Hey Irys, what is on my calendar?") == {
+        "matched": True, "message": "what is on my calendar?", "stop": False
+    }
+
+
+@pytest.mark.parametrize("utterance", [
+    "Hey Irish",
+    "I heard Iris",
+    "Hey, is this ready?",
+    "The phrase Hey Iris starts the listener.",
+])
+def test_similar_or_embedded_room_speech_does_not_wake_iris(monkeypatch, utterance):
+    monkeypatch.setenv("WAKU_WAKE_WORD", "hey iris,hey irys")
+    assert dashboard.iris_wake_result(utterance) == {
+        "matched": False, "message": "", "stop": False
+    }
+
+
 def test_unrelated_speech_does_not_activate_iris(monkeypatch):
     monkeypatch.setenv("WAKU_WAKE_WORD", "hey iris")
     assert dashboard.iris_wake_result("Hôm nay trời đẹp quá") == {
@@ -67,6 +92,13 @@ def test_wake_phrase_without_command_requests_greeting(monkeypatch):
 def test_stop_phrase_closes_followup_window(monkeypatch):
     monkeypatch.setenv("WAKU_WAKE_WORD", "hey iris")
     assert dashboard.iris_wake_result("Cảm ơn em") == {
+        "matched": False, "message": "", "stop": True
+    }
+
+
+def test_english_stop_phrase_closes_followup_window_after_normalization(monkeypatch):
+    monkeypatch.setenv("WAKU_WAKE_WORD", "hey iris")
+    assert dashboard.iris_wake_result("That's all!") == {
         "matched": False, "message": "", "stop": True
     }
 

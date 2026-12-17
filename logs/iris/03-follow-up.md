@@ -10,3 +10,4 @@ Ticket: [03 — Ask a follow-up without repeating the wake word](../../.scratch/
 - Focused Iris and dashboard-route evals — pass. 15 passed.
 - Ruff and JavaScript syntax checks — pass.
 - Android timing, contextual calendar question, stop phrase recognition and return to standby — not run. Requires phone and authenticated HTTPS access.
+- Added a regression eval for the English stop phrase “That's all”. The normalized phrase now matches its stop-list spelling and closes the follow-up window — pass (`test_english_stop_phrase_closes_followup_window`). Android stop-phrase timing remains unverified.
