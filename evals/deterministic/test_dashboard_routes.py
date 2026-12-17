@@ -44,6 +44,7 @@ POST_ROUTES = {
     "/api/compare/delete_run",
     # spec 015: judge one stored turn, on demand
     "/api/turn-evals/judge",
+    "/api/iris/wake",
 }
 
 # Paths served on GET, either exactly or as a prefix.
@@ -605,7 +606,7 @@ def test_every_route_in_the_handler_is_pinned():
 
 def test_the_handlers_behind_the_routes_exist_and_are_callable():
     for name in ("collect", "chat", "chat_stream", "compare_stream", "graph_stream", "memory_action",
-                 "apply_settings", "run_query", "session_action", "pin_action",
+                 "apply_settings", "run_query", "session_action", "pin_action", "iris_wake_result",
                  "list_models", "events_since", "reveal_path", "settings_info",
                  "tools_info", "compare_clear", "compare_regrade", "compare_delete_run"):
         fn = getattr(dashboard, name, None)

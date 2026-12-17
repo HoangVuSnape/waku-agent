@@ -802,6 +802,23 @@ def transcribe_audio(raw: bytes) -> dict:
             pass
 
 
+def iris_wake_result(text: str) -> dict:
+    """Match a locally transcribed utterance against Iris's configured wake phrase."""
+    from waku.gateway.voice import matches_wake
+
+    phrase = os.getenv("WAKU_WAKE_WORD", "hey iris,hey irys").strip()
+    heard = text.strip()
+    if not heard or not matches_wake(heard, phrase):
+        return {"matched": False, "message": ""}
+    message = heard
+    for variant in phrase.split(","):
+        cleaned = variant.strip()
+        if cleaned and message.lower().startswith(cleaned.lower()):
+            message = message[len(cleaned):].lstrip(" ,.!?—-")
+            break
+    return {"matched": True, "message": message}
+
+
 def _thread_history(conn, sid: str) -> list[dict]:
     """The ONE way to load a thread for the chat dock: role + content + the
     per-turn meta (gate/stats/tools/model) so every card renders in full.
@@ -1211,6 +1228,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         length = int(self.headers.get("Content-Length", 0))
+        if self.path == "/api/iris/wake":
+            payload = json.loads(self.rfile.read(length) or "{}")
+            out = iris_wake_result(str(payload.get("text") or ""))
+            self._send(json.dumps(out).encode(), "application/json")
+            return
         # /api/voice takes a raw audio blob, not JSON — handle it first.
         if self.path == "/api/voice":
             raw = self.rfile.read(length)

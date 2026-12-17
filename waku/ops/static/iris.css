@@ -39,5 +39,14 @@ h1 { font-family: var(--face-display); font-size: var(--text-2xl); }
   touch-action: manipulation;
 }
 #talk[aria-pressed="true"] { border-color: var(--bad); }
+#handsfree {
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  padding: .75rem 1rem;
+  background: var(--surface-bg);
+  color: var(--text-ink);
+  font: 500 var(--text-base) var(--face-sans);
+}
+#handsfree[aria-pressed="true"] { border-color: var(--bad); }
 #talk:disabled { opacity: .65; }
 footer { border-top: 1px solid var(--rule); padding-top: 1rem; color: var(--text-muted); font-size: var(--text-sm); }

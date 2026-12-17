@@ -1,0 +1,12 @@
+# Iris 02 verification log
+
+Ticket: [02 — Call Iris without touching Android](../../.scratch/iris/issues/02-hey-iris.md)
+
+## 2026-12-18 09:00 Asia/Saigon
+
+- Deterministic evals cover the configured wake phrase, unrelated speech and a wake-only greeting — pass.
+- Focused deterministic evals for Iris voice and dashboard routes — pass. 14 passed.
+- JavaScript syntax checks for both Iris scripts — pass.
+- Ruff check on dashboard and affected evals — pass.
+- Static-assets eval collection is blocked on the Windows cp1252 decode of an existing UTF-8 dashboard asset. This is recorded in ticket 01's log.
+- Android microphone, false activation rate, wake misses, greeting playback and self-trigger behaviour — not run. Requires the phone and authenticated HTTPS access.
