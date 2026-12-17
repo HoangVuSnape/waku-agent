@@ -46,6 +46,16 @@ def test_cli_connect_unknown_says_what_is_available(monkeypatch, capsys):
     assert "google" in capsys.readouterr().out
 
 
+def test_google_write_connection_has_a_separate_user_initiated_door(monkeypatch, tmp_path):
+    from waku.connect import connect
+
+    called = []
+    monkeypatch.setattr(google_calendar, "connect_write",
+                        lambda home: called.append(home) or "edit access connected")
+    assert connect("google-write", tmp_path) == "edit access connected"
+    assert called == [tmp_path]
+
+
 def test_chat_connect_google_runs_in_the_dashboard(signed_in):
     from waku.ops import commands, dashboard
 

@@ -118,12 +118,15 @@ async function askHandsfreeIris(message) {
       if (data.kind === "done") {
         if (data.error) throw new Error(data.error);
         answer = data.reply || "";
+        showConfirmationWarning(data.confirmation);
       }
     }
   }
   if (!answer) throw new Error("Waku trả lời rỗng");
   handsfreeReply.textContent = answer;
-  await speakHandsfree(answer);
+  const spoken = [confirmationWarning.hidden ? "" : confirmationWarning.textContent, answer]
+    .filter(Boolean).join(". ");
+  await speakHandsfree(spoken);
   armIrisFollowup();
 }
 

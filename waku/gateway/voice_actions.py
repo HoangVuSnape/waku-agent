@@ -15,7 +15,7 @@ READ_TOOLS = frozenset({
     "memory.get",
     "memory.recall",
 })
-SUPPORTED_WRITE_ACTIONS = frozenset({"create_event"})
+SUPPORTED_WRITE_ACTIONS = frozenset({"create_event", "edit_event", "delete_event"})
 _permissions_lock = threading.Lock()
 
 
@@ -50,9 +50,9 @@ def save_enabled_actions(home: Path, enabled: dict[str, bool]) -> set[str]:
 class VoiceToolView:
     """Expose approved readers and turn calendar writes into a proposal."""
 
-    def __init__(self, registry, propose_event, enabled_actions: set[str] | None = None):
+    def __init__(self, registry, propose_action, enabled_actions: set[str] | None = None):
         self.registry = registry
-        self.propose_event = propose_event
+        self.propose_action = propose_action
         self.enabled_actions = enabled_actions or set()
 
     def schemas(self) -> list[dict[str, Any]]:
@@ -60,16 +60,28 @@ class VoiceToolView:
         return [schema for schema in self.registry.schemas() if schema["name"] in allowed]
 
     def execute(self, name: str, args: dict[str, Any], notify=None) -> str:
-        if name == "create_event":
+        if name in SUPPORTED_WRITE_ACTIONS:
             if name not in self.enabled_actions:
-                return "Voice permission for create_event is disabled."
-            return self.propose_event(args)
+                return f"Voice permission for {name} is disabled."
+            tool = self.registry.get(name) if hasattr(self.registry, "get") else None
+            preview = getattr(tool, "preview", None)
+            if preview is not None:
+                try:
+                    before = preview(**args)
+                except RuntimeError as exc:
+                    return f"{exc} Nothing was changed."
+                except Exception:
+                    return "I could not verify the exact event. Nothing was changed."
+                if not before:
+                    return "I could not find that exact event. Nothing was changed."
+                args = {**args, "before": before}
+            return self.propose_action(name, args)
         if name in READ_TOOLS:
             return self.registry.execute(name, args, notify=notify)
         return f"Voice does not have permission to use {name}."
 
 
-def confirmation_intent(message: str) -> str:
+def confirmation_intent(message: str, *, destructive: bool = False) -> str:
     """Accept only short, explicit voice confirmations or cancellations."""
     import re
     import unicodedata
@@ -79,6 +91,14 @@ def confirmation_intent(message: str) -> str:
     normalized = normalized.replace("đ", "d")
     normalized = re.sub(r"[^a-z0-9 ]", "", normalized)
     normalized = " ".join(normalized.split())
+    if destructive:
+        if normalized in {"yes delete", "yes delete it", "delete it", "confirm delete", "xac nhan xoa",
+                          "xoa di", "dong y xoa"}:
+            return "confirm"
+        if normalized in {"no", "cancel", "cancel it", "never mind", "huy",
+                          "thoi", "khong", "khong xoa", "bo qua"}:
+            return "cancel"
+        return ""
     if normalized in {"yes", "yes please", "confirm", "i confirm", "do it",
                       "dong y", "dong y em", "xac nhan", "xac nhan tao",
                       "tao di", "em tao di"}:
@@ -101,3 +121,26 @@ def event_summary(args: dict[str, Any]) -> str:
         detail += f" Attendees: {attendees}."
     detail += " Calendar: the configured calendar."
     return detail
+
+
+def action_warning(action: str, args: dict[str, Any]) -> str:
+    """A plain-text read-back suitable for speech and a red UI warning."""
+    before = args.get("before") if isinstance(args.get("before"), dict) else {}
+    changes = args.get("changes") if isinstance(args.get("changes"), dict) else {}
+    title = str(before.get("title") or args.get("title") or "(untitled event)").strip()
+    when = str(before.get("start") or args.get("start") or "time not provided").strip()
+    source = "Google Calendar" if args.get("source") == "google" else "Waku calendar"
+    if action == "delete_event":
+        return (f"WARNING: Delete '{title}' at {when} from {source}. "
+                "This cannot be undone. Confirm only if this is the exact event.")
+    if action == "edit_event":
+        labels = {"title": "title", "start": "time", "end": "end time",
+                  "attendees": "attendees", "notes": "notes"}
+        details = "; ".join(
+            f"{labels[key]}: {before.get(key, '') or '(empty)'} to {value or '(empty)'}"
+            for key, value in changes.items() if key in labels
+        )
+        old = f"'{before.get('title', title)}' at {before.get('start', when)}"
+        return (f"WARNING: Change {old} in {source}. {details}. "
+                "Confirm only if this is the exact event and change.")
+    return "Create event: " + event_summary(args)

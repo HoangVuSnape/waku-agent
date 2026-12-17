@@ -66,7 +66,7 @@ PORT = 7777
 # served as-is by this stdlib server — no build step, no framework. Edit those
 # to change the UI; edit this file to change the server/API.
 STATIC = Path(__file__).resolve().parent / "static"
-_pending_voice_event: dict | None = None
+_pending_voice_action: dict | None = None
 
 
 def chat(message: str) -> dict:
@@ -111,38 +111,47 @@ def chat_stream(message: str, emit, *, session_id: str | None = None,
             events.append({"kind": kind, **ev})
         emit(kind, ev)
 
-    global _pending_voice_event
+    global _pending_voice_action
     with agent_lock:
         agent = get_agent()
         previous_session = agent.session.session_id
         try:
             if session_id:
                 agent.session.switch(session_id)
-                if source == "voice" and _pending_voice_event is not None:
-                    from waku.gateway.voice_actions import confirmation_intent
+                if source == "voice" and _pending_voice_action is not None:
+                    from waku.gateway.voice_actions import confirmation_intent, load_enabled_actions
 
-                    if time.monotonic() - _pending_voice_event["created_at"] > 120:
-                        _pending_voice_event = None
-                    intent = confirmation_intent(message)
-                    if intent and _pending_voice_event is not None:
-                        pending = _pending_voice_event["args"]
-                        _pending_voice_event = None
+                    if time.monotonic() - _pending_voice_action["created_at"] > 120:
+                        _pending_voice_action = None
+                    intent = confirmation_intent(
+                        message, destructive=_pending_voice_action is not None
+                        and _pending_voice_action["action"] == "delete_event"
+                    )
+                    if intent and _pending_voice_action is not None:
+                        pending = _pending_voice_action
+                        _pending_voice_action = None
                         if intent == "confirm":
-                            tool = agent.tools.get("create_event")
-                            if tool is None:
-                                reply = "I could not create that event because calendar writing is unavailable."
+                            if pending["action"] not in load_enabled_actions(agent.settings.home):
+                                reply = "That voice action is disabled. Nothing was changed."
                             else:
-                                reply = tool.fn(**pending)
+                                tool = agent.tools.get(pending["action"])
+                                if tool is None:
+                                    reply = "That calendar action is unavailable. Nothing was changed."
+                                else:
+                                    args = dict(pending["args"])
+                                    if pending["action"] in {"edit_event", "delete_event"}:
+                                        args["_confirmed"] = True
+                                    reply = tool.fn(**args)
                         else:
-                            reply = "I cancelled the event proposal. Nothing was changed."
+                            reply = "I cancelled the calendar proposal. Nothing was changed."
                         agent.session.add_exchange(message, reply, source=source,
-                                                  meta={"action": "create_event", "confirmed":
+                                                  meta={"action": pending["action"], "confirmed":
                                                         intent == "confirm"})
                         emit("done", {"reply": reply, "tools": [], "used": [],
                                       "iterations": 0, "latency_ms": 0,
                                       "model": agent.settings.model})
                         return
-                    _pending_voice_event = None
+                    _pending_voice_action = None
             else:
                 maybe_rotate_session(agent)
             start = datetime.now(UTC)
@@ -150,23 +159,26 @@ def chat_stream(message: str, emit, *, session_id: str | None = None,
             if source == "voice":
                 from waku.gateway.voice_actions import (
                     VoiceToolView,
-                    event_summary,
+                    action_warning,
                     load_enabled_actions,
                 )
 
-                def propose_event(args):
-                    global _pending_voice_event
-                    _pending_voice_event = {
+                def propose_action(action, args):
+                    global _pending_voice_action
+                    warning = action_warning(action, args)
+                    _pending_voice_action = {
+                        "action": action,
                         "args": dict(args),
+                        "warning": warning,
                         "created_at": time.monotonic(),
                     }
                     return ("PROPOSAL ONLY. Do not claim that the event was created. "
-                            "Read this proposal to the user and request explicit confirmation. "
-                            + event_summary(args))
+                            "Read the exact target and consequence, then request explicit confirmation. "
+                            + warning)
 
                 agent.tools = VoiceToolView(
                     original_tools,
-                    propose_event,
+                    propose_action,
                     enabled_actions=load_enabled_actions(agent.settings.home),
                 )
             try:
@@ -187,6 +199,9 @@ def chat_stream(message: str, emit, *, session_id: str | None = None,
     quick = bool(route) and route.get("target") == "quick_reply"
     emit("done", {
         "reply": result.reply,
+        "confirmation": ({"action": _pending_voice_action["action"],
+                          "warning": _pending_voice_action["warning"]}
+                         if source == "voice" and _pending_voice_action else None),
         "gate": {"decision": gate["decision"], "reason": gate.get("reason")} if gate else None,
         "graph": ({"workflow": route.get("workflow", "triage"),
                    "route": "quick" if quick else "full",
@@ -897,6 +912,20 @@ def record_iris_failure(message: str, stage: str, error: Exception) -> None:
             )
 
 
+def iris_permissions_payload(home: Path) -> dict:
+    from waku.gateway.voice_actions import load_enabled_actions
+
+    confirmation = None
+    if _pending_voice_action is not None:
+        confirmation = {"action": _pending_voice_action["action"],
+                        "warning": _pending_voice_action["warning"]}
+    return {
+        "supported": ["create_event", "edit_event", "delete_event"],
+        "enabled": sorted(load_enabled_actions(home)),
+        "confirmation": confirmation,
+    }
+
+
 def _thread_history(conn, sid: str) -> list[dict]:
     """The ONE way to load a thread for the chat dock: role + content + the
     per-turn meta (gate/stats/tools/model) so every card renders in full.
@@ -1184,11 +1213,7 @@ class Handler(BaseHTTPRequestHandler):
             self._send((STATIC / "iris-admin.html").read_bytes(),
                        "text/html; charset=utf-8", no_cache=True)
         elif self.path == "/api/iris/permissions":
-            from waku.gateway.voice_actions import load_enabled_actions
-
-            actions = load_enabled_actions(load_settings().home)
-            self._send(json.dumps({"supported": ["create_event"],
-                                   "enabled": sorted(actions)}).encode(),
+            self._send(json.dumps(iris_permissions_payload(load_settings().home)).encode(),
                        "application/json", no_cache=True)
         elif self.path == "/api/data":
             self._send(json.dumps(collect(), default=str).encode(), "application/json")
@@ -1329,9 +1354,9 @@ class Handler(BaseHTTPRequestHandler):
             self._send(json.dumps(out).encode(), "application/json")
             return
         if self.path == "/api/iris/cancel":
-            global _pending_voice_event
+            global _pending_voice_action
             with agent_lock:
-                _pending_voice_event = None
+                _pending_voice_action = None
             self._send(json.dumps({"ok": True}).encode(), "application/json")
             return
         if self.path == "/api/iris/permissions":

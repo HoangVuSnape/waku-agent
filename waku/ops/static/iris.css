@@ -27,6 +27,7 @@ section {
   text-align: center;
 }
 section.admin { align-items: flex-start; text-align: left; }
+section.admin .danger, .danger { color: var(--bad); font-weight: 700; }
 section.admin label { display: flex; gap: .75rem; align-items: center; }
 section.admin button {
   border: 1px solid var(--rule);

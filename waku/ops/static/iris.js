@@ -3,6 +3,12 @@ const button = document.getElementById("talk");
 const statusLine = document.getElementById("status");
 const transcript = document.getElementById("transcript");
 const reply = document.getElementById("reply");
+const confirmationWarning = document.getElementById("confirmation-warning");
+
+function showConfirmationWarning(confirmation) {
+  confirmationWarning.textContent = confirmation?.warning || "";
+  confirmationWarning.hidden = !confirmation?.warning;
+}
 let irisPttExpiry = null;
 
 button.addEventListener("click", async () => {
@@ -65,7 +71,9 @@ async function finishRecording() {
     statusLine.textContent = "Đang hỏi Waku";
     const answer = await askIris(result.text);
     reply.textContent = answer;
-    await speak(answer);
+    const spoken = [confirmationWarning.hidden ? "" : confirmationWarning.textContent, answer]
+      .filter(Boolean).join(". ");
+    await speak(spoken);
     clearTimeout(irisPttExpiry);
     irisPttExpiry = setTimeout(
       () => fetch("/api/iris/cancel", {method: "POST"}), 8000
@@ -104,6 +112,7 @@ async function askIris(message) {
       if (data.kind === "done") {
         if (data.error) throw new Error(data.error);
         answer = data.reply || "";
+        showConfirmationWarning(data.confirmation);
       }
     }
   }

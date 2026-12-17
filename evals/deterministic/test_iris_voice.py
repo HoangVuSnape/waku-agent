@@ -1,3 +1,4 @@
+import sqlite3
 import time
 from types import SimpleNamespace
 
@@ -90,7 +91,55 @@ def test_voice_failure_is_searchable_in_iris_history(monkeypatch):
     }
 
 
-def test_explicit_voice_confirmation_executes_only_the_pending_event(monkeypatch):
+def test_dashboard_history_identifies_voice_source_and_safe_failure_status():
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    conn.execute("""CREATE TABLE chat_log (
+        id INTEGER PRIMARY KEY, role TEXT, content TEXT, session_id TEXT,
+        source TEXT, meta TEXT, created_at TEXT
+    )""")
+    conn.executemany(
+        """INSERT INTO chat_log
+           (role, content, session_id, source, meta, created_at)
+           VALUES (?, ?, ?, ?, ?, ?)""",
+        [
+            ("user", "Hôm nay có lịch gì?", "iris", "voice", None, "2026-12-18T10:00:00"),
+            ("assistant", "[Iris response failed at response: RuntimeError]", "iris",
+             "voice", ('{"status":"error","stage":"response",'
+                       '"error_type":"RuntimeError"}'), "2026-12-18T10:00:01"),
+        ],
+    )
+
+    sessions = dashboard.session_list(conn)
+    history = dashboard._thread_history(conn, "iris")
+
+    assert sessions[0]["id"] == "iris"
+    assert sessions[0]["sources"] == ["voice"]
+    assert history[1]["meta"] == {
+        "status": "error", "stage": "response", "error_type": "RuntimeError"
+    }
+    assert "private detail" not in history[1]["content"]
+
+
+def test_admin_permissions_payload_exposes_the_pending_red_warning(tmp_path, monkeypatch):
+    from waku.gateway.voice_actions import save_enabled_actions
+
+    save_enabled_actions(tmp_path, {"edit_event": True, "delete_event": True})
+    monkeypatch.setattr(dashboard, "_pending_voice_action", {
+        "action": "delete_event",
+        "warning": "WARNING: Delete Trip at 2026-12-24T09:00. This cannot be undone.",
+        "created_at": time.monotonic(),
+        "args": {},
+    })
+    payload = dashboard.iris_permissions_payload(tmp_path)
+    assert payload["enabled"] == ["delete_event", "edit_event"]
+    assert payload["confirmation"] == {
+        "action": "delete_event",
+        "warning": "WARNING: Delete Trip at 2026-12-24T09:00. This cannot be undone.",
+    }
+
+
+def test_explicit_voice_confirmation_executes_only_the_pending_event(monkeypatch, tmp_path):
     created = []
     exchanges = []
 
@@ -109,12 +158,13 @@ def test_explicit_voice_confirmation_executes_only_the_pending_event(monkeypatch
 
     agent = SimpleNamespace(
         session=Session(), tools=Tools(),
-        settings=SimpleNamespace(model="model"),
+        settings=SimpleNamespace(model="model", home=tmp_path),
     )
     monkeypatch.setattr(dashboard, "get_agent", lambda: agent)
-    monkeypatch.setattr(dashboard, "_pending_voice_event",
-                        {"args": {"title": "Trip", "start": "2026-12-24T09:00"},
-                         "created_at": time.monotonic()})
+    monkeypatch.setattr(dashboard, "_pending_voice_action",
+                        {"action": "create_event",
+                         "args": {"title": "Trip", "start": "2026-12-24T09:00"},
+                         "warning": "Create event", "created_at": time.monotonic()})
     events = []
 
     dashboard.chat_stream(
@@ -128,7 +178,61 @@ def test_explicit_voice_confirmation_executes_only_the_pending_event(monkeypatch
     )
     assert agent.session.session_id == "dashboard"
     assert events[-1][1]["reply"] == "Event created."
-    assert dashboard._pending_voice_event is None
+    assert dashboard._pending_voice_action is None
+
+
+def test_changed_event_proposal_needs_a_fresh_confirmation(monkeypatch, tmp_path):
+    created = []
+
+    class Session:
+        session_id = "dashboard"
+
+        def switch(self, session_id):
+            self.session_id = session_id
+
+        def add_exchange(self, *args, **kwargs):
+            pass
+
+    class Registry:
+        def schemas(self):
+            return [{"name": "list_events"}, {"name": "create_event"}]
+
+        def get(self, name):
+            return SimpleNamespace(fn=lambda **args: created.append(args) or "Event created.")
+
+        def execute(self, *args, **kwargs):
+            raise AssertionError("proposal flow must intercept create_event")
+
+    class Agent:
+        session = Session()
+        tools = Registry()
+        settings = SimpleNamespace(model="model", small_model="small", home=tmp_path)
+
+        def respond(self, message, observer, source, stream):
+            updated = {"title": "Trip", "start": "2026-12-24T10:00"}
+            proposal = self.tools.execute("create_event", updated)
+            assert "10:00" in proposal
+            return SimpleNamespace(reply="Please confirm the revised time.", tool_calls=[], iterations=1)
+
+    agent = Agent()
+    monkeypatch.setattr(dashboard, "get_agent", lambda: agent)
+    monkeypatch.setattr(dashboard, "_pending_voice_action", {
+        "action": "create_event", "args": {"title": "Trip", "start": "2026-12-24T09:00"},
+        "warning": "old proposal", "created_at": time.monotonic(),
+    })
+    events = []
+
+    dashboard.chat_stream("Move it to 10", lambda kind, event: events.append((kind, event)),
+                          session_id="iris", source="voice")
+    assert created == []
+    assert dashboard._pending_voice_action["args"] == {
+        "title": "Trip", "start": "2026-12-24T10:00"
+    }
+    assert "10:00" in dashboard._pending_voice_action["warning"]
+
+    dashboard.chat_stream("Yes", lambda kind, event: events.append((kind, event)),
+                          session_id="iris", source="voice")
+    assert created == [{"title": "Trip", "start": "2026-12-24T10:00"}]
 
 
 def test_voice_cancellation_clears_event_without_writing(monkeypatch):
@@ -152,8 +256,10 @@ def test_voice_cancellation_clears_event_without_writing(monkeypatch):
         settings=SimpleNamespace(model="model"),
     )
     monkeypatch.setattr(dashboard, "get_agent", lambda: agent)
-    monkeypatch.setattr(dashboard, "_pending_voice_event", {
-        "args": {"title": "Trip", "start": "2026-12-24T09:00"},
+    monkeypatch.setattr(dashboard, "_pending_voice_action", {
+        "action": "delete_event",
+        "args": {"source": "waku", "event_id": "11"},
+        "warning": "WARNING: Delete Trip",
         "created_at": time.monotonic(),
     })
     events = []
@@ -161,10 +267,10 @@ def test_voice_cancellation_clears_event_without_writing(monkeypatch):
         "Hủy", lambda kind, event: events.append((kind, event)),
         session_id="iris", source="voice",
     )
-    assert dashboard._pending_voice_event is None
-    assert exchanges == [("I cancelled the event proposal. Nothing was changed.",
-                          {"action": "create_event", "confirmed": False})]
-    assert events[-1][1]["reply"] == "I cancelled the event proposal. Nothing was changed."
+    assert dashboard._pending_voice_action is None
+    assert exchanges == [("I cancelled the calendar proposal. Nothing was changed.",
+                          {"action": "delete_event", "confirmed": False})]
+    assert events[-1][1]["reply"] == "I cancelled the calendar proposal. Nothing was changed."
 
 
 def test_expired_voice_proposal_cannot_be_confirmed(monkeypatch, tmp_path):
@@ -192,8 +298,10 @@ def test_expired_voice_proposal_cannot_be_confirmed(monkeypatch, tmp_path):
             return SimpleNamespace(reply="There is no pending proposal.", tool_calls=[], iterations=1)
 
     monkeypatch.setattr(dashboard, "get_agent", Agent)
-    monkeypatch.setattr(dashboard, "_pending_voice_event", {
+    monkeypatch.setattr(dashboard, "_pending_voice_action", {
+        "action": "create_event",
         "args": {"title": "Trip", "start": "2026-12-24T09:00"},
+        "warning": "Create event",
         "created_at": time.monotonic() - 121,
     })
     events = []
@@ -201,7 +309,7 @@ def test_expired_voice_proposal_cannot_be_confirmed(monkeypatch, tmp_path):
         "Yes", lambda kind, event: events.append((kind, event)),
         session_id="iris", source="voice",
     )
-    assert dashboard._pending_voice_event is None
+    assert dashboard._pending_voice_action is None
     assert events[-1][1]["reply"] == "There is no pending proposal."
 
 
@@ -240,15 +348,81 @@ def test_voice_create_event_only_collects_a_proposal_before_confirmation(monkeyp
             return SimpleNamespace(reply="Please confirm.", tool_calls=[], iterations=1)
 
     monkeypatch.setattr(dashboard, "get_agent", Agent)
-    monkeypatch.setattr(dashboard, "_pending_voice_event", None)
+    monkeypatch.setattr(dashboard, "_pending_voice_action", None)
     events = []
     dashboard.chat_stream(
         "Add a trip tomorrow", lambda kind, event: events.append((kind, event)),
         session_id="iris", source="voice",
     )
     assert executed == []
-    assert dashboard._pending_voice_event["args"] == {
+    assert dashboard._pending_voice_action["action"] == "create_event"
+    assert dashboard._pending_voice_action["args"] == {
         "title": "Trip", "start": "2026-12-24T09:00"
     }
-    assert time.monotonic() - dashboard._pending_voice_event["created_at"] < 8
+    assert time.monotonic() - dashboard._pending_voice_action["created_at"] < 8
     assert events[-1][1]["reply"] == "Please confirm."
+    assert events[-1][1]["confirmation"]["action"] == "create_event"
+
+
+def test_voice_delete_reads_back_red_warning_and_deletes_only_after_confirmation(
+    monkeypatch, tmp_path
+):
+    from waku.gateway.voice_actions import save_enabled_actions
+
+    save_enabled_actions(tmp_path, {"delete_event": True})
+    deleted = []
+    target = {"source": "waku", "event_id": "41", "title": "Trip",
+              "start": "2026-12-24T09:00", "end": "2026-12-24T10:00",
+              "attendees": "", "notes": ""}
+
+    class Session:
+        session_id = "dashboard"
+
+        def switch(self, session_id):
+            self.session_id = session_id
+
+        def add_exchange(self, *args, **kwargs):
+            pass
+
+    class DeleteTool:
+        preview = staticmethod(lambda **args: target)
+        fn = staticmethod(lambda **args: deleted.append(args) or "Event 'Trip' was deleted.")
+
+    class Registry:
+        def schemas(self):
+            return [{"name": "list_events"}, {"name": "delete_event"}]
+
+        def execute(self, name, args, notify=None):
+            raise AssertionError("voice must stage the action")
+
+        def get(self, name):
+            return DeleteTool() if name == "delete_event" else None
+
+    class Agent:
+        session = Session()
+        tools = Registry()
+        settings = SimpleNamespace(model="model", small_model="small", home=tmp_path)
+
+        def respond(self, message, observer, source, stream):
+            assert [schema["name"] for schema in self.tools.schemas()] == [
+                "list_events", "delete_event"
+            ]
+            result = self.tools.execute("delete_event", {"source": "waku", "event_id": "41"})
+            assert "PROPOSAL ONLY" in result and "WARNING" in result
+            return SimpleNamespace(reply="Please confirm deleting Trip.", tool_calls=[], iterations=1)
+
+    agent = Agent()
+    monkeypatch.setattr(dashboard, "get_agent", lambda: agent)
+    monkeypatch.setattr(dashboard, "_pending_voice_action", None)
+    events = []
+    dashboard.chat_stream("Delete my trip", lambda kind, event: events.append((kind, event)),
+                          session_id="iris", source="voice")
+    assert deleted == []
+    warning = events[-1][1]["confirmation"]["warning"]
+    assert "WARNING" in warning and "Trip" in warning and "cannot be undone" in warning
+
+    dashboard.chat_stream("Yes, delete it", lambda kind, event: events.append((kind, event)),
+                          session_id="iris", source="voice")
+    assert len(deleted) == 1
+    assert deleted[0]["before"] == target
+    assert dashboard._pending_voice_action is None

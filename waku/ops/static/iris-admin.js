@@ -1,12 +1,17 @@
 const statusLine = document.getElementById("status");
-const createEvent = document.getElementById("create-event");
+const actions = ["create_event", "edit_event", "delete_event"];
 const saveButton = document.getElementById("save");
+const pendingWarning = document.getElementById("pending-warning");
 
 async function loadPermissions() {
   try {
     const response = await fetch("/api/iris/permissions");
     const data = await response.json();
-    createEvent.checked = data.enabled.includes("create_event");
+    for (const action of actions) {
+      document.getElementById(action).checked = data.enabled.includes(action);
+    }
+    pendingWarning.textContent = data.confirmation?.warning || "";
+    pendingWarning.hidden = !data.confirmation?.warning;
     statusLine.textContent = "Đã tải quyền voice";
   } catch (error) {
     statusLine.textContent = "Không tải được quyền voice";
@@ -21,7 +26,8 @@ saveButton.addEventListener("click", async () => {
       method: "POST",
       headers: {"Content-Type": "application/json"},
       body: JSON.stringify({
-        enabled: {create_event: createEvent.checked}
+        enabled: Object.fromEntries(actions.map(action =>
+          [action, document.getElementById(action).checked]))
       })
     });
     const result = await response.json();

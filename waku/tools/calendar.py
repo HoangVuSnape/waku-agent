@@ -32,6 +32,14 @@ GOOGLE_CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar.events"
 GOOGLE_CALENDAR_TIMEOUT = 30
 
 
+class PreviewableTool(Tool):
+    """Calendar action tool with a read-only resolver for confirmation gates."""
+
+    def __init__(self, *, name, description, input_schema, fn, preview):
+        super().__init__(name=name, description=description, input_schema=input_schema, fn=fn)
+        self.preview = preview
+
+
 def _write_ics(home: Path, title: str, start: str, end: str, attendees: str) -> None:
     """Append a minimal VEVENT. ISO timestamps like 2026-07-14T09:00 become
     ICS's compact 20260714T090000 form."""
@@ -442,10 +450,14 @@ def make_tool(
         _write_ics(home, title, start, end, attendees)
 
         where = f"Saved to the local calendar ({home / 'calendar.ics'})."
+        sync_failures = []
         if apple_calendar:
-            where += " " + sync_to_apple_calendar(title, start, end, notes)
+            apple_result = sync_to_apple_calendar(title, start, end, notes)
+            where += " " + apple_result
+            if "FAILED" in apple_result:
+                sync_failures.append("Apple Calendar")
         if google_calendar:
-            where += " " + sync_to_google_calendar(
+            google_result = sync_to_google_calendar(
                 title,
                 start,
                 end,
@@ -454,6 +466,12 @@ def make_tool(
                 calendar_id=google_calendar_id,
                 home=home,
             )
+            where += " " + google_result
+            if "FAILED" in google_result:
+                sync_failures.append("Google Calendar")
+        if sync_failures:
+            return (f"The event was saved to Waku's local calendar, but sync failed for "
+                    f"{', '.join(sync_failures)}. {where}")
         if not apple_calendar and not google_calendar:
             where += (
                 " Not synced to any calendar app (enable with WAKU_APPLE_CALENDAR=1 "
@@ -507,7 +525,7 @@ def make_list_tool(conn: sqlite3.Connection, home: Path | None = None) -> Tool:
     local calendars. Google's API answers the same question in ~0.4s.
     """
     def local_events(start: str = "", end: str = "", limit: int = 20) -> str:
-        query = 'SELECT title, start, "end", attendees FROM calendar_events'
+        query = 'SELECT id, title, start, "end", attendees FROM calendar_events'
         clauses, params = [], []
         if start:
             clauses.append("start >= ?")
@@ -525,7 +543,7 @@ def make_list_tool(conn: sqlite3.Connection, home: Path | None = None) -> Tool:
         lines = []
         for r in rows:
             who = f" with {r['attendees']}" if r["attendees"] else ""
-            lines.append(f"- {r['title']}: {r['start']} → {r['end']}{who}")
+            lines.append(f"- [waku:{r['id']}] {r['title']}: {r['start']} → {r['end']}{who}")
         return "\n".join(lines)
 
     def list_events(start: str = "", end: str = "", limit: int = 20) -> str:
@@ -576,3 +594,154 @@ def make_list_tool(conn: sqlite3.Connection, home: Path | None = None) -> Tool:
         },
         fn=list_events,
     )
+
+
+def _event_snapshot(conn: sqlite3.Connection, home: Path, source: str, event_id: str):
+    if source == "google":
+        from waku.tools.google_calendar import get_google_event
+
+        event = get_google_event(home, event_id)
+        start = event.get("start", {})
+        end = event.get("end", {})
+        return {
+            "source": "google", "event_id": event_id,
+            "title": event.get("summary", "(untitled event)"),
+            "start": start.get("dateTime") or start.get("date", ""),
+            "end": end.get("dateTime") or end.get("date", ""),
+            "attendees": ", ".join(a.get("email", "") for a in event.get("attendees", [])),
+            "notes": event.get("description", ""),
+            "etag": event.get("etag", ""),
+        }
+    if source == "waku":
+        row = conn.execute(
+            'SELECT id, title, start, "end", attendees, notes FROM calendar_events WHERE id = ?',
+            (int(event_id),),
+        ).fetchone()
+        return dict(row) | {"source": "waku", "event_id": str(row["id"])} if row else None
+    return None
+
+
+def make_edit_tool(conn: sqlite3.Connection, home: Path) -> Tool:
+    def preview(source: str = "", event_id: str = "", **_ignored):
+        return _event_snapshot(conn, home, source, event_id)
+
+    def edit_event(source: str = "", event_id: str = "", changes: dict | None = None,
+                   before: dict | None = None, _confirmed: bool = False) -> str:
+        if not _confirmed:
+            return "Event edits require an explicit Iris confirmation. Nothing was changed."
+        current = preview(source, event_id)
+        if not current or current != before:
+            return "The selected event changed or is no longer available. Nothing was changed."
+        changes = changes or {}
+        if not changes or set(changes) - {"title", "start", "end", "attendees", "notes"}:
+            return "Edit needs valid event fields. Nothing was changed."
+        if source == "google":
+            from waku.tools.google_calendar import edit_google_event
+
+            body = {}
+            for key, value in changes.items():
+                if key == "title":
+                    body["summary"] = value
+                elif key in {"start", "end"}:
+                    body[key] = {"date": value} if len(value) == 10 else {"dateTime": value}
+                elif key == "attendees":
+                    body[key] = [{"email": email.strip()} for email in value.split(",") if email.strip()]
+                else:
+                    body["description"] = value
+            try:
+                edit_google_event(home, event_id, body, etag=current.get("etag", ""))
+            except Exception as exc:
+                return f"Google Calendar edit failed ({type(exc).__name__}). Nothing was confirmed as changed."
+        elif source == "waku":
+            columns = {"title": "title", "start": "start", "end": '"end"',
+                       "attendees": "attendees", "notes": "notes"}
+            assignments = ", ".join(f"{columns[key]} = ?" for key in changes)
+            values = list(changes.values()) + [int(event_id)]
+            conn.execute(f"UPDATE calendar_events SET {assignments} WHERE id = ?", values)
+            conn.commit()
+            _rewrite_ics(conn, home)
+        else:
+            return "Unknown calendar source. Nothing was changed."
+        return f"Event '{current['title']}' was updated."
+
+    return PreviewableTool(
+        name="edit_event",
+        description=("Edit one exact event from list_events. Use its [google:id] or "
+                     "[waku:id] reference and only the fields the user requested. "
+                     "Never call without first identifying the exact event."),
+        input_schema={
+            "type": "object",
+            "properties": {
+                "source": {"type": "string", "enum": ["google", "waku"]},
+                "event_id": {"type": "string"},
+                "changes": {"type": "object", "properties": {
+                    "title": {"type": "string"}, "start": {"type": "string"},
+                    "end": {"type": "string"}, "attendees": {"type": "string"},
+                    "notes": {"type": "string"}}, "additionalProperties": False},
+            },
+            "required": ["source", "event_id", "changes"],
+            "additionalProperties": False,
+        },
+        fn=edit_event,
+        preview=preview,
+    )
+
+
+def make_delete_tool(conn: sqlite3.Connection, home: Path) -> Tool:
+    def preview(source: str = "", event_id: str = ""):
+        return _event_snapshot(conn, home, source, event_id)
+
+    def delete_event(source: str = "", event_id: str = "", before: dict | None = None,
+                     _confirmed: bool = False) -> str:
+        if not _confirmed:
+            return "Event deletion requires an explicit Iris confirmation. Nothing was changed."
+        current = preview(source, event_id)
+        if not current or current != before:
+            return "The selected event changed or is no longer available. Nothing was changed."
+        if source == "google":
+            from waku.tools.google_calendar import delete_google_event
+
+            try:
+                delete_google_event(home, event_id, etag=current.get("etag", ""))
+            except Exception as exc:
+                return f"Google Calendar delete failed ({type(exc).__name__}). Nothing was confirmed as deleted."
+        elif source == "waku":
+            conn.execute("DELETE FROM calendar_events WHERE id = ?", (int(event_id),))
+            conn.commit()
+            _rewrite_ics(conn, home)
+        else:
+            return "Unknown calendar source. Nothing was changed."
+        return f"Event '{current['title']}' was deleted."
+
+    return PreviewableTool(
+        name="delete_event",
+        description=("Delete one exact event from list_events. Use its [google:id] or "
+                     "[waku:id] reference. Confirm the exact title and time before deletion."),
+        input_schema={
+            "type": "object",
+            "properties": {"source": {"type": "string", "enum": ["google", "waku"]},
+                           "event_id": {"type": "string"}},
+            "required": ["source", "event_id"], "additionalProperties": False,
+        },
+        fn=delete_event,
+        preview=preview,
+    )
+
+
+def _rewrite_ics(conn: sqlite3.Connection, home: Path) -> None:
+    def ics_time(value: str) -> str:
+        if len(value) == 10:
+            return value.replace("-", "")
+        parsed = datetime.fromisoformat(value)
+        return parsed.strftime("%Y%m%dT%H%M%S") + ("Z" if parsed.utcoffset() else "")
+
+    lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//waku-agent//EN"]
+    rows = conn.execute('SELECT title, start, "end", attendees FROM calendar_events ORDER BY start')
+    for row in rows:
+        title, start, end, attendees = row
+        end = end or start
+        lines.extend(("BEGIN:VEVENT", f"SUMMARY:{title}", f"DTSTART:{ics_time(start)}",
+                      f"DTEND:{ics_time(end)}", f"DESCRIPTION:attendees: {attendees}",
+                      "END:VEVENT"))
+    lines.append("END:VCALENDAR")
+    (home / "calendar.ics").write_text("\n".join(lines) + "\n", encoding="utf-8")

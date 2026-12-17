@@ -13,8 +13,11 @@
     <header><a href="/iris">Iris</a><span id="status" role="status">Đang tải</span></header>
     <section class="admin">
       <h1>Quyền voice</h1>
-      <p>Chọn hành động Iris được phép dùng. Mọi lần tạo lịch vẫn cần anh xác nhận.</p>
-      <label><input id="create-event" type="checkbox"> Tạo lịch</label>
+      <p>Chọn hành động Iris được phép dùng. Tạo, sửa hoặc xóa lịch luôn cần anh xác nhận riêng.</p>
+      <label><input id="create_event" type="checkbox"> Tạo lịch</label>
+      <label><input id="edit_event" type="checkbox"> Sửa lịch</label>
+      <label><input id="delete_event" type="checkbox"> <strong class="danger">Xóa lịch</strong></label>
+      <p id="pending-warning" class="danger" role="alert" hidden></p>
       <button id="save" type="button">Lưu quyền</button>
     </section>
     <footer>Công cụ mới không được cấp quyền voice tự động. Các cài đặt lưu trên máy chủ Waku.</footer>

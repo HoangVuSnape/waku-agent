@@ -81,6 +81,15 @@ gcloud auth application-default login \
 WAKU_GOOGLE_CALENDAR=1 waku
 ```
 
+## Edit or delete a Google Calendar event from Iris
+
+Google reads keep their existing read-only connection. Editing or deleting
+requires a separate `/connect google-write` consent flow, which stores a second
+token and leaves the read token intact. Event edits and deletions are opt-in
+per action in the Iris admin page, then require a read-back warning and a
+separate confirmation. Until write access is connected, the event stays
+unchanged.
+
 Nothing secret ever needs to live in the repo: the client file is read once by
 `gcloud`, and the credentials it mints land in `~/.config/gcloud/`. (`.gitignore`
 also blocks `credentials.json` and `*token*.json` as a second line of defence.)
