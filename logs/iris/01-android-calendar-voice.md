@@ -16,3 +16,6 @@ Ticket: [01 — Android calendar voice round trip](../../.scratch/iris/issues/01
 ## 2026-12-18
 
 - Both Iris pages now load the local Waku design fonts; the authenticated Caddy allowlist includes the font stylesheet and local font files. The focused static contract eval verifies these assets remain reachable through the phone route — 2 passed. The Linux Caddy configuration and Android rendering are still unverified.
+- Downloaded the official Caddy Windows binary to the system temp directory (v2.11.9); no repository dependency or file was added.
+- `caddy adapt --config deploy/iris/Caddyfile.example --adapter caddyfile --pretty --validate` — pass. Validation used a localhost host, a temporary review-only user and a generated dummy password hash. Caddy parsed and provisioned the internal TLS and Basic Auth configuration. No listener was started and no real credential was used.
+- Linux deployment, home-network reachability, Android certificate trust/authentication, and denial of dashboard/admin routes over the live phone URL remain unverified.
