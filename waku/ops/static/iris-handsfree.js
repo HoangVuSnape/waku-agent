@@ -124,19 +124,31 @@ async function askHandsfreeIris(message) {
   await speakHandsfree(answer);
 }
 
-function speakHandsfree(text) {
+async function speakHandsfree(text) {
   if (!window.speechSynthesis) return Promise.resolve();
-  speechSynthesis.cancel();
-  const utterance = new SpeechSynthesisUtterance(text);
-  utterance.lang = "vi-VN";
-  irisSpeaking = true;
-  return new Promise(resolve => {
-    utterance.onend = utterance.onerror = () => {
-      irisSpeaking = false;
-      resolve();
-    };
-    speechSynthesis.speak(utterance);
+  const response = await fetch("/api/iris/speech", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({text})
   });
+  const {segments} = await response.json();
+  const voices = speechSynthesis.getVoices();
+  speechSynthesis.cancel();
+  irisSpeaking = true;
+  try {
+    for (const segment of segments) {
+      await new Promise(resolve => {
+        const utterance = new SpeechSynthesisUtterance(segment.text);
+        utterance.lang = segment.lang;
+        utterance.voice = voices.find(voice =>
+          voice.lang.toLowerCase().startsWith(segment.lang.slice(0, 2).toLowerCase())) || null;
+        utterance.onend = utterance.onerror = resolve;
+        speechSynthesis.speak(utterance);
+      });
+    }
+  } finally {
+    irisSpeaking = false;
+  }
 }
 
 function stopHandsfree() {

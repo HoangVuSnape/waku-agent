@@ -45,6 +45,7 @@ POST_ROUTES = {
     # spec 015: judge one stored turn, on demand
     "/api/turn-evals/judge",
     "/api/iris/wake",
+    "/api/iris/speech",
 }
 
 # Paths served on GET, either exactly or as a prefix.

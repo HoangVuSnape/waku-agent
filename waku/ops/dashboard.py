@@ -1242,6 +1242,13 @@ class Handler(BaseHTTPRequestHandler):
             out = iris_wake_result(str(payload.get("text") or ""))
             self._send(json.dumps(out).encode(), "application/json")
             return
+        if self.path == "/api/iris/speech":
+            from waku.gateway.voice_text import speech_segments
+
+            payload = json.loads(self.rfile.read(length) or "{}")
+            out = {"segments": speech_segments(str(payload.get("text") or ""))}
+            self._send(json.dumps(out).encode(), "application/json")
+            return
         # /api/voice takes a raw audio blob, not JSON — handle it first.
         if self.path == "/api/voice":
             raw = self.rfile.read(length)

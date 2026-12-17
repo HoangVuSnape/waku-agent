@@ -106,12 +106,26 @@ async function askIris(message) {
   return answer;
 }
 
-function speak(text) {
+async function speak(text) {
   if (!("speechSynthesis" in window)) return;
+  const response = await fetch("/api/iris/speech", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({text})
+  });
+  const {segments} = await response.json();
+  const voices = speechSynthesis.getVoices();
   speechSynthesis.cancel();
-  const utterance = new SpeechSynthesisUtterance(text);
-  utterance.lang = "vi-VN";
-  speechSynthesis.speak(utterance);
+  for (const segment of segments) {
+    await new Promise(resolve => {
+      const utterance = new SpeechSynthesisUtterance(segment.text);
+      utterance.lang = segment.lang;
+      utterance.voice = voices.find(voice =>
+        voice.lang.toLowerCase().startsWith(segment.lang.slice(0, 2).toLowerCase())) || null;
+      utterance.onend = utterance.onerror = resolve;
+      speechSynthesis.speak(utterance);
+    });
+  }
 }
 
 function encodeWav(parts, rate) {
