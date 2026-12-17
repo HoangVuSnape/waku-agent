@@ -40,17 +40,26 @@ def test_iris_turn_uses_its_own_session_and_voice_source(monkeypatch):
 def test_wake_phrase_matches_and_removes_prefix(monkeypatch):
     monkeypatch.setenv("WAKU_WAKE_WORD", "hey iris,hey irys")
     assert dashboard.iris_wake_result("Hey Iris, hôm nay anh có lịch gì?") == {
-        "matched": True, "message": "hôm nay anh có lịch gì?"
+        "matched": True, "message": "hôm nay anh có lịch gì?", "stop": False
     }
 
 
 def test_unrelated_speech_does_not_activate_iris(monkeypatch):
     monkeypatch.setenv("WAKU_WAKE_WORD", "hey iris")
     assert dashboard.iris_wake_result("Hôm nay trời đẹp quá") == {
-        "matched": False, "message": ""
+        "matched": False, "message": "", "stop": False
     }
 
 
 def test_wake_phrase_without_command_requests_greeting(monkeypatch):
     monkeypatch.setenv("WAKU_WAKE_WORD", "hey iris")
-    assert dashboard.iris_wake_result("Hey Iris!") == {"matched": True, "message": ""}
+    assert dashboard.iris_wake_result("Hey Iris!") == {
+        "matched": True, "message": "", "stop": False
+    }
+
+
+def test_stop_phrase_closes_followup_window(monkeypatch):
+    monkeypatch.setenv("WAKU_WAKE_WORD", "hey iris")
+    assert dashboard.iris_wake_result("Cảm ơn em") == {
+        "matched": False, "message": "", "stop": True
+    }

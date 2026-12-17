@@ -808,15 +808,24 @@ def iris_wake_result(text: str) -> dict:
 
     phrase = os.getenv("WAKU_WAKE_WORD", "hey iris,hey irys").strip()
     heard = text.strip()
+    import unicodedata
+
+    normalized = re.sub(
+        r"[^a-z0-9 ]", "", unicodedata.normalize("NFKD", heard.casefold())
+    ).strip()
+    stop_phrases = {"stop", "stop listening", "thoi", "thoi em", "xong roi",
+                    "cam on", "cam on em", "that's all", "goodbye"}
+    if normalized in stop_phrases:
+        return {"matched": False, "message": "", "stop": True}
     if not heard or not matches_wake(heard, phrase):
-        return {"matched": False, "message": ""}
+        return {"matched": False, "message": "", "stop": False}
     message = heard
     for variant in phrase.split(","):
         cleaned = variant.strip()
         if cleaned and message.lower().startswith(cleaned.lower()):
             message = message[len(cleaned):].lstrip(" ,.!?—-")
             break
-    return {"matched": True, "message": message}
+    return {"matched": True, "message": message, "stop": False}
 
 
 def _thread_history(conn, sid: str) -> list[dict]:

@@ -62,17 +62,21 @@ async function processHandsfreePhrase(frames, rate) {
     }).then(response => response.json());
     if (!transcription.text || transcription.error) return;
 
-    if (Date.now() < irisFollowupUntil) {
-      handsfreeTranscript.textContent = transcription.text;
-      await askHandsfreeIris(transcription.text);
-      return;
-    }
-
     const wake = await fetch("/api/iris/wake", {
       method: "POST",
       headers: {"Content-Type": "application/json"},
       body: JSON.stringify({text: transcription.text})
     }).then(response => response.json());
+    if (wake.stop) {
+      irisFollowupUntil = 0;
+      handsfreeStatus.textContent = "Đang chờ Hey Iris";
+      return;
+    }
+    if (Date.now() < irisFollowupUntil) {
+      handsfreeTranscript.textContent = transcription.text;
+      await askHandsfreeIris(transcription.text);
+      return;
+    }
     if (!wake.matched) return;
 
     handsfreeTranscript.textContent = transcription.text;
