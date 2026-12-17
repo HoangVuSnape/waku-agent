@@ -1,5 +1,6 @@
 import sqlite3
 import time
+from pathlib import Path
 from types import SimpleNamespace
 
 from waku.ops import dashboard
@@ -119,6 +120,23 @@ def test_dashboard_history_identifies_voice_source_and_safe_failure_status():
         "status": "error", "stage": "response", "error_type": "RuntimeError"
     }
     assert "private detail" not in history[1]["content"]
+
+
+def test_handsfree_discards_stale_audio_on_network_change():
+    source = (Path(__file__).resolve().parents[2]
+              / "waku/ops/static/iris-handsfree.js").read_text(encoding="utf-8")
+    discard = source.split("function discardHandsfreeRequest() {", 1)[1].split(
+        "function stopHandsfree() {", 1)[0]
+
+    assert 'window.addEventListener("offline", () => {\n  discardHandsfreeRequest();' in source
+    assert "handsfreeFrames = [];" in discard
+    assert "handsfreeAbortController.abort();" in discard
+    assert "handsfreeAbortController = null;" in discard
+    assert "handsfreeFollowupUntil" not in discard
+    assert "irisFollowupUntil = 0;" in discard
+    assert 'body: encodeHandsfreeWav(frames, rate), signal: controller.signal' in source
+    assert 'body: JSON.stringify({message}), signal' in source
+    assert "if (signal.aborted) return;" in source
 
 
 def test_admin_permissions_payload_exposes_the_pending_red_warning(tmp_path, monkeypatch):
