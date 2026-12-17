@@ -88,6 +88,13 @@ EXPECTED = {
     "/api/judgment-arena/key": "block",
     "/api/judgment-arena/stream": "block",
     "/api/voice": "block",
+    "/iris": "block",
+    "/iris/admin": "block",
+    "/api/iris/stream": "block",
+    "/api/iris/wake": "block",
+    "/api/iris/speech": "block",
+    "/api/iris/cancel": "block",
+    "/api/iris/permissions": "block",
     "/api/reveal": "block",
 }
 

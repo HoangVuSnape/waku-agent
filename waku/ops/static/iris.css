@@ -26,6 +26,15 @@ section {
   gap: 1.5rem;
   text-align: center;
 }
+section.admin { align-items: flex-start; text-align: left; }
+section.admin label { display: flex; gap: .75rem; align-items: center; }
+section.admin button {
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  padding: .75rem 1rem;
+  background: var(--surface-bg);
+  color: var(--text-ink);
+}
 h1 { font-family: var(--face-display); font-size: var(--text-2xl); }
 #transcript, #reply { font-size: var(--text-lg); line-height: 1.5; }
 #talk {

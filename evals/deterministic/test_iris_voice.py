@@ -4,7 +4,7 @@ from types import SimpleNamespace
 from waku.ops import dashboard
 
 
-def test_iris_turn_uses_its_own_session_and_voice_source(monkeypatch):
+def test_iris_turn_uses_its_own_session_and_voice_source(monkeypatch, tmp_path):
     active = {"id": "dashboard-current"}
     switched = []
 
@@ -20,7 +20,7 @@ def test_iris_turn_uses_its_own_session_and_voice_source(monkeypatch):
     class Agent:
         def __init__(self):
             self.session = Session()
-            self.settings = SimpleNamespace(model="model", small_model="small")
+            self.settings = SimpleNamespace(model="model", small_model="small", home=tmp_path)
             self.tools = SimpleNamespace(schemas=list, execute=lambda *args, **kwargs: "")
 
         def respond(self, message, *, observer, source, stream):
@@ -167,7 +167,7 @@ def test_voice_cancellation_clears_event_without_writing(monkeypatch):
     assert events[-1][1]["reply"] == "I cancelled the event proposal. Nothing was changed."
 
 
-def test_expired_voice_proposal_cannot_be_confirmed(monkeypatch):
+def test_expired_voice_proposal_cannot_be_confirmed(monkeypatch, tmp_path):
     class Session:
         session_id = "dashboard"
 
@@ -185,7 +185,7 @@ def test_expired_voice_proposal_cannot_be_confirmed(monkeypatch):
         def __init__(self):
             self.session = Session()
             self.tools = Registry()
-            self.settings = SimpleNamespace(model="model", small_model="small")
+            self.settings = SimpleNamespace(model="model", small_model="small", home=tmp_path)
 
         def respond(self, message, observer, source, stream):
             assert message == "Yes"
@@ -205,7 +205,7 @@ def test_expired_voice_proposal_cannot_be_confirmed(monkeypatch):
     assert events[-1][1]["reply"] == "There is no pending proposal."
 
 
-def test_voice_create_event_only_collects_a_proposal_before_confirmation(monkeypatch):
+def test_voice_create_event_only_collects_a_proposal_before_confirmation(monkeypatch, tmp_path):
     executed = []
 
     class Session:
@@ -229,7 +229,7 @@ def test_voice_create_event_only_collects_a_proposal_before_confirmation(monkeyp
         def __init__(self):
             self.session = Session()
             self.tools = Registry()
-            self.settings = SimpleNamespace(model="model", small_model="small")
+            self.settings = SimpleNamespace(model="model", small_model="small", home=tmp_path)
 
         def respond(self, message, observer, source, stream):
             assert [item["name"] for item in self.tools.schemas()] == ["create_event"]

@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+import threading
+from pathlib import Path
 from typing import Any
 
 READ_TOOLS = frozenset({
@@ -12,21 +15,54 @@ READ_TOOLS = frozenset({
     "memory.get",
     "memory.recall",
 })
+SUPPORTED_WRITE_ACTIONS = frozenset({"create_event"})
+_permissions_lock = threading.Lock()
+
+
+def load_enabled_actions(home: Path) -> set[str]:
+    """Read per-home voice permissions; a new action starts disabled."""
+    path = home / "voice-actions.json"
+    if not path.exists():
+        return {"create_event"}
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return set()
+    enabled = payload.get("enabled", {}) if isinstance(payload, dict) else {}
+    if not isinstance(enabled, dict):
+        return set()
+    return {name for name in SUPPORTED_WRITE_ACTIONS if enabled.get(name) is True}
+
+
+def save_enabled_actions(home: Path, enabled: dict[str, bool]) -> set[str]:
+    unknown = set(enabled) - SUPPORTED_WRITE_ACTIONS
+    if unknown or any(type(value) is not bool for value in enabled.values()):
+        raise ValueError("voice permissions contain an unknown action or non-boolean value")
+    path = home / "voice-actions.json"
+    selected = {name: enabled.get(name, False) for name in SUPPORTED_WRITE_ACTIONS}
+    with _permissions_lock:
+        temporary = path.with_suffix(".json.tmp")
+        temporary.write_text(json.dumps({"enabled": selected}, indent=2) + "\n", encoding="utf-8")
+        temporary.replace(path)
+    return {name for name, allowed in selected.items() if allowed}
 
 
 class VoiceToolView:
     """Expose approved readers and turn calendar writes into a proposal."""
 
-    def __init__(self, registry, propose_event):
+    def __init__(self, registry, propose_event, enabled_actions: set[str] | None = None):
         self.registry = registry
         self.propose_event = propose_event
+        self.enabled_actions = enabled_actions or set()
 
     def schemas(self) -> list[dict[str, Any]]:
-        return [schema for schema in self.registry.schemas()
-                if schema["name"] in READ_TOOLS | {"create_event"}]
+        allowed = READ_TOOLS | (self.enabled_actions & SUPPORTED_WRITE_ACTIONS)
+        return [schema for schema in self.registry.schemas() if schema["name"] in allowed]
 
     def execute(self, name: str, args: dict[str, Any], notify=None) -> str:
         if name == "create_event":
+            if name not in self.enabled_actions:
+                return "Voice permission for create_event is disabled."
             return self.propose_event(args)
         if name in READ_TOOLS:
             return self.registry.execute(name, args, notify=notify)

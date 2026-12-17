@@ -148,7 +148,11 @@ def chat_stream(message: str, emit, *, session_id: str | None = None,
             start = datetime.now(UTC)
             original_tools = agent.tools
             if source == "voice":
-                from waku.gateway.voice_actions import VoiceToolView, event_summary
+                from waku.gateway.voice_actions import (
+                    VoiceToolView,
+                    event_summary,
+                    load_enabled_actions,
+                )
 
                 def propose_event(args):
                     global _pending_voice_event
@@ -160,7 +164,11 @@ def chat_stream(message: str, emit, *, session_id: str | None = None,
                             "Read this proposal to the user and request explicit confirmation. "
                             + event_summary(args))
 
-                agent.tools = VoiceToolView(original_tools, propose_event)
+                agent.tools = VoiceToolView(
+                    original_tools,
+                    propose_event,
+                    enabled_actions=load_enabled_actions(agent.settings.home),
+                )
             try:
                 result = agent.respond(message, observer=observer, source=source, stream=True)
             finally:
@@ -1172,6 +1180,16 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/iris" or self.path.startswith("/iris?"):
             self._send((STATIC / "iris.html").read_bytes(),
                        "text/html; charset=utf-8", no_cache=True)
+        elif self.path == "/iris/admin":
+            self._send((STATIC / "iris-admin.html").read_bytes(),
+                       "text/html; charset=utf-8", no_cache=True)
+        elif self.path == "/api/iris/permissions":
+            from waku.gateway.voice_actions import load_enabled_actions
+
+            actions = load_enabled_actions(load_settings().home)
+            self._send(json.dumps({"supported": ["create_event"],
+                                   "enabled": sorted(actions)}).encode(),
+                       "application/json", no_cache=True)
         elif self.path == "/api/data":
             self._send(json.dumps(collect(), default=str).encode(), "application/json")
         elif self.path == "/api/session" or self.path.startswith("/api/session?"):
@@ -1315,6 +1333,18 @@ class Handler(BaseHTTPRequestHandler):
             with agent_lock:
                 _pending_voice_event = None
             self._send(json.dumps({"ok": True}).encode(), "application/json")
+            return
+        if self.path == "/api/iris/permissions":
+            from waku.gateway.voice_actions import save_enabled_actions
+
+            payload = json.loads(self.rfile.read(length) or "{}")
+            try:
+                enabled = save_enabled_actions(load_settings().home,
+                                               payload.get("enabled", {}))
+                out = {"ok": True, "enabled": sorted(enabled)}
+            except (TypeError, ValueError) as exc:
+                out = {"error": str(exc)}
+            self._send(json.dumps(out).encode(), "application/json")
             return
         # /api/voice takes a raw audio blob, not JSON — handle it first.
         if self.path == "/api/voice":

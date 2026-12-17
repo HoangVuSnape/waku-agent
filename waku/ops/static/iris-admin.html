@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Quản trị Iris</title>
+  <link rel="stylesheet" href="/static/design/tokens.css">
+  <link rel="stylesheet" href="/static/design/type.css">
+  <link rel="stylesheet" href="/static/iris.css">
+</head>
+<body>
+  <main>
+    <header><a href="/iris">Iris</a><span id="status" role="status">Đang tải</span></header>
+    <section class="admin">
+      <h1>Quyền voice</h1>
+      <p>Chọn hành động Iris được phép dùng. Mọi lần tạo lịch vẫn cần anh xác nhận.</p>
+      <label><input id="create-event" type="checkbox"> Tạo lịch</label>
+      <button id="save" type="button">Lưu quyền</button>
+    </section>
+    <footer>Công cụ mới không được cấp quyền voice tự động. Các cài đặt lưu trên máy chủ Waku.</footer>
+  </main>
+  <script src="/static/iris-admin.js"></script>
+</body>
+</html>
