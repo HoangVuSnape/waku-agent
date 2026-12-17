@@ -14,3 +14,14 @@ def test_iris_proxy_uses_tls_auth_and_only_forwards_phone_routes():
     assert "/api/iris/permissions" not in config
     assert "/api/iris/pronunciations" not in config
     assert 'respond "Not found" 404' in config
+
+
+def test_iris_pages_load_local_design_fonts_through_the_phone_proxy():
+    root = Path(__file__).resolve().parents[2]
+    config = (root / "deploy/iris/Caddyfile.example").read_text(encoding="utf-8")
+
+    for page in ("iris.html", "iris-admin.html"):
+        html = (root / "waku/ops/static" / page).read_text(encoding="utf-8")
+        assert '/static/design/fonts.css' in html
+    assert "/static/design/fonts.css" in config
+    assert "/static/fonts/*" in config

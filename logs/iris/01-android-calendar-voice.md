@@ -12,3 +12,7 @@ Ticket: [01 — Android calendar voice round trip](../../.scratch/iris/issues/01
 - Project Engine memory validator — pass. 38 skills, links and memory validated.
 - Full deterministic eval collection — blocked on this Windows host. Collection lacks hosted optional dependencies, POSIX geteuid is unavailable, and an existing static-composer import decodes UTF-8 as cp1252. The project status says Windows is not in CI. Focused affected evals pass.
 - Android microphone, real Google Calendar read, HTTPS access, audio playback, Linux latency, RAM and swap — not run. No Android or Linux device is connected to this workspace. Android microphone access requires an authenticated HTTPS route to Waku.
+
+## 2026-12-18
+
+- Both Iris pages now load the local Waku design fonts; the authenticated Caddy allowlist includes the font stylesheet and local font files. The focused static contract eval verifies these assets remain reachable through the phone route — 2 passed. The Linux Caddy configuration and Android rendering are still unverified.
