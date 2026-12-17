@@ -7,5 +7,6 @@ Ticket: [07 — Inspect a voice turn on the dashboard](../../.scratch/iris/issue
 - Response failures record a voice-source turn with stage and exception class in the Iris conversation — deterministic eval passed.
 - Exception detail is excluded from the searchable marker — deterministic eval passed.
 - Deterministic dashboard history eval confirms the Iris conversation is tagged `voice` and failure history retains the safe `status`, `stage` and `error_type` fields — pass (`test_dashboard_history_identifies_voice_source_and_safe_failure_status`).
+- A scripted local Waku eval persists a successful voice answer and a controlled response failure in the Iris session; the session list exposes its timestamp/source and the failure record exposes its stage — pass. No provider credential or live call is used.
 - Dashboard lookup by timestamp in a live server session — not exercised.
 - Android status and real trace inspection — not run. Device and authenticated HTTPS route are unavailable.

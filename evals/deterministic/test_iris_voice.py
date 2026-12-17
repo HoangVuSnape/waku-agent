@@ -3,7 +3,7 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 
-from evals.helpers import ScriptedClient, make_waku
+from evals.helpers import ScriptedClient, make_waku, response, text_block
 from waku.ops import dashboard
 
 
@@ -85,6 +85,37 @@ def test_iris_session_restores_previous_turn_for_followup_context(tmp_path):
             {"role": "user", "content": "Hôm nay anh có lịch đi chơi ngày 24/12 không?"},
             {"role": "assistant", "content": "Anh có chuyến đi chơi ngày 24/12."},
         ]
+    finally:
+        app.close()
+
+
+def test_dashboard_history_finds_a_success_and_safe_voice_failure_by_session(tmp_path, monkeypatch):
+    client = ScriptedClient([
+        response([text_block('{"retrieve":false,"query":"","reason":"self contained"}')]),
+        response([text_block("Anh có một cuộc họp lúc 9 giờ.")]),
+    ])
+    app = make_waku(tmp_path, client=client)
+    app.session.start_new("dashboard-current")
+    monkeypatch.setattr(dashboard, "get_agent", lambda: app)
+    events = []
+    try:
+        dashboard.chat_stream("Hôm nay anh có lịch gì?", lambda kind, event: events.append((kind, event)),
+                              session_id="iris", source="voice")
+        dashboard.record_iris_failure("Hỏi lại về buổi chiều", "response",
+                                       RuntimeError("private token detail"))
+
+        session = next(row for row in dashboard.session_list(app.conn) if row["id"] == "iris")
+        history = dashboard._thread_history(app.conn, "iris")
+        assert app.session.session_id == "dashboard-current"
+        assert session["sources"] == ["voice"]
+        assert session["last_at"]
+        assert session["messages"] == 4
+        assert "Anh có một cuộc họp lúc 9 giờ." in [row["content"] for row in history]
+        failure = history[-1]
+        assert failure["meta"] == {
+            "status": "error", "stage": "response", "error_type": "RuntimeError"
+        }
+        assert "private token detail" not in failure["content"]
     finally:
         app.close()
 
