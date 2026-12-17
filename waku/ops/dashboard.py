@@ -926,6 +926,14 @@ def iris_permissions_payload(home: Path) -> dict:
     }
 
 
+def iris_speech_segments(text: str, home: Path, *, corrected: bool = False) -> list[dict[str, str]]:
+    """Speech-only TTS formatting; chat and transcript continue to use `text`."""
+    from waku.gateway.voice_text import load_pronunciations, speech_segments
+
+    pronunciations = load_pronunciations(home) if corrected else {}
+    return speech_segments(text, pronunciations)
+
+
 def _thread_history(conn, sid: str) -> list[dict]:
     """The ONE way to load a thread for the chat dock: role + content + the
     per-turn meta (gate/stats/tools/model) so every card renders in full.
@@ -1215,6 +1223,12 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/api/iris/permissions":
             self._send(json.dumps(iris_permissions_payload(load_settings().home)).encode(),
                        "application/json", no_cache=True)
+        elif self.path == "/api/iris/pronunciations":
+            from waku.gateway.voice_text import load_pronunciations
+
+            pronunciations = load_pronunciations(load_settings().home)
+            self._send(json.dumps({"pronunciations": pronunciations}, ensure_ascii=False).encode(),
+                       "application/json", no_cache=True)
         elif self.path == "/api/data":
             self._send(json.dumps(collect(), default=str).encode(), "application/json")
         elif self.path == "/api/session" or self.path.startswith("/api/session?"):
@@ -1347,10 +1361,11 @@ class Handler(BaseHTTPRequestHandler):
             self._send(json.dumps(out).encode(), "application/json")
             return
         if self.path == "/api/iris/speech":
-            from waku.gateway.voice_text import speech_segments
-
             payload = json.loads(self.rfile.read(length) or "{}")
-            out = {"segments": speech_segments(str(payload.get("text") or ""))}
+            out = {"segments": iris_speech_segments(
+                str(payload.get("text") or ""), load_settings().home,
+                corrected=bool(payload.get("corrected")),
+            )}
             self._send(json.dumps(out).encode(), "application/json")
             return
         if self.path == "/api/iris/cancel":
@@ -1370,6 +1385,19 @@ class Handler(BaseHTTPRequestHandler):
             except (TypeError, ValueError) as exc:
                 out = {"error": str(exc)}
             self._send(json.dumps(out).encode(), "application/json")
+            return
+        if self.path == "/api/iris/pronunciations":
+            from waku.gateway.voice_text import save_pronunciations
+
+            payload = json.loads(self.rfile.read(length) or "{}")
+            try:
+                pronunciations = save_pronunciations(
+                    load_settings().home, payload.get("pronunciations", {})
+                )
+                out = {"ok": True, "pronunciations": pronunciations}
+            except ValueError as exc:
+                out = {"error": str(exc)}
+            self._send(json.dumps(out, ensure_ascii=False).encode(), "application/json")
             return
         # /api/voice takes a raw audio blob, not JSON — handle it first.
         if self.path == "/api/voice":

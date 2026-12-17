@@ -20,6 +20,14 @@
       <p id="pending-warning" class="danger" role="alert" hidden></p>
       <button id="save" type="button">Lưu quyền</button>
     </section>
+    <section class="admin">
+      <h2>Từ điển phát âm cho TTS</h2>
+      <p>Quy tắc này chỉ đổi cách đọc. Transcript và câu chat vẫn giữ nguyên. Giá trị có thể là chuỗi, hoặc object gồm <code>spoken</code> và <code>lang</code>.</p>
+      <textarea id="pronunciations" rows="8" spellcheck="false" aria-label="Từ điển phát âm JSON"></textarea>
+      <button id="save-pronunciations" type="button">Lưu từ điển</button>
+      <p>So sánh giọng gốc ở <a href="/iris">/iris</a> với cách đọc áp dụng từ điển ở <a href="/iris?pronunciation=corrected">/iris?pronunciation=corrected</a>.</p>
+      <p id="pronunciation-status" role="status"></p>
+    </section>
     <footer>Công cụ mới không được cấp quyền voice tự động. Các cài đặt lưu trên máy chủ Waku.</footer>
   </main>
   <script src="/static/iris-admin.js"></script>

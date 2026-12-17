@@ -173,6 +173,31 @@ def test_handsfree_followup_window_expires_and_requires_a_new_wake():
     assert 'fetch("/api/iris/cancel", {method: "POST"})' in arm
 
 
+def test_handsfree_toggle_exposes_microphone_state_and_stops_the_track():
+    source = (Path(__file__).resolve().parents[2]
+              / "waku/ops/static/iris-handsfree.js").read_text(encoding="utf-8")
+
+    assert 'handsfreeButton.setAttribute("aria-pressed", "true");' in source
+    assert 'handsfreeButton.setAttribute("aria-pressed", "false");' in source
+    assert 'handsfreeStream.getTracks().forEach(track => track.stop());' in source
+    assert 'handsfreeStatus.textContent = "Đang chờ Hey Iris";' in source
+
+
+def test_speech_correction_mode_is_opt_in_and_preserves_the_source_text(tmp_path):
+    from waku.gateway.voice_text import save_pronunciations
+
+    text = "Anh cần đọc SQL trước buổi review."
+    save_pronunciations(tmp_path, {"SQL": {"spoken": "ess cue ell", "lang": "en-US"}})
+
+    original = dashboard.iris_speech_segments(text, tmp_path)
+    corrected = dashboard.iris_speech_segments(text, tmp_path, corrected=True)
+
+    assert "".join(segment["text"] for segment in original) == text
+    assert "".join(segment["text"] for segment in corrected) != text
+    assert {"text": "ess cue ell", "lang": "en-US"} in corrected
+    assert text == "Anh cần đọc SQL trước buổi review."
+
+
 def test_admin_permissions_payload_exposes_the_pending_red_warning(tmp_path, monkeypatch):
     from waku.gateway.voice_actions import save_enabled_actions
 

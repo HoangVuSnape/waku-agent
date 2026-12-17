@@ -1,4 +1,8 @@
-from waku.gateway.voice_text import speech_segments
+from pathlib import Path
+
+import pytest
+
+from waku.gateway.voice_text import load_pronunciations, save_pronunciations, speech_segments
 
 
 def test_mixed_sentence_marks_english_terms_for_english_voice():
@@ -38,6 +42,50 @@ def test_all_voice_trial_sentences_preserve_text_and_mark_expected_english():
         segments = speech_segments(text)
         assert "".join(segment["text"] for segment in segments) == text
         assert [segment["text"] for segment in segments if segment["lang"] == "en-US"] == expected_english
+
+
+def test_speech_only_pronunciation_override_changes_audio_segments_not_input_text():
+    text = "Anh có sprint planning với SQL chiều nay."
+    original_transcript = text
+    pronunciations = {
+        "SQL": {"spoken": "ess cue ell", "lang": "en-US"},
+    }
+
+    segments = speech_segments(text, pronunciations)
+
+    assert text == original_transcript
+    assert segments == [
+        {"text": "Anh có ", "lang": "vi-VN"},
+        {"text": "sprint planning", "lang": "en-US"},
+        {"text": " với ", "lang": "vi-VN"},
+        {"text": "ess cue ell", "lang": "en-US"},
+        {"text": " chiều nay.", "lang": "vi-VN"},
+    ]
+
+
+def test_pronunciation_dictionary_is_validated_and_persisted_per_waku_home(tmp_path):
+    saved = save_pronunciations(tmp_path, {
+        "SQL": "ess cue ell",
+        "chị Thảo": {"spoken": "chị Thảo", "lang": "vi-VN"},
+    })
+
+    assert load_pronunciations(tmp_path) == saved
+    assert (tmp_path / "iris-pronunciations.json").exists()
+
+
+def test_pronunciation_dictionary_rejects_invalid_voice_languages(tmp_path):
+    with pytest.raises(ValueError, match="vi-VN or en-US"):
+        save_pronunciations(tmp_path, {"SQL": {"spoken": "ess cue ell", "lang": "fr-FR"}})
+
+
+def test_voice_pages_keep_the_original_reply_and_select_corrections_by_url_mode():
+    root = Path(__file__).resolve().parents[2] / "waku/ops/static"
+    for filename, reply_target in (("iris.js", "reply"),
+                                   ("iris-handsfree.js", "handsfreeReply")):
+        source = (root / filename).read_text(encoding="utf-8")
+        assert 'get("pronunciation") === "corrected"' in source
+        assert "body: JSON.stringify({text, corrected: correctedSpeech})" in source
+        assert f"{reply_target}.textContent = answer;" in source
 
 
 def test_unknown_words_stay_in_the_vietnamese_segment():

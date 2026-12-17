@@ -2,6 +2,9 @@ const statusLine = document.getElementById("status");
 const actions = ["create_event", "edit_event", "delete_event"];
 const saveButton = document.getElementById("save");
 const pendingWarning = document.getElementById("pending-warning");
+const pronunciationEditor = document.getElementById("pronunciations");
+const savePronunciationsButton = document.getElementById("save-pronunciations");
+const pronunciationStatus = document.getElementById("pronunciation-status");
 
 async function loadPermissions() {
   try {
@@ -41,3 +44,39 @@ saveButton.addEventListener("click", async () => {
 });
 
 void loadPermissions();
+
+async function loadPronunciations() {
+  try {
+    const response = await fetch("/api/iris/pronunciations");
+    const data = await response.json();
+    pronunciationEditor.value = JSON.stringify(data.pronunciations || {}, null, 2);
+    pronunciationStatus.textContent = "Đã tải từ điển phát âm";
+  } catch (error) {
+    pronunciationStatus.textContent = "Không tải được từ điển phát âm";
+  }
+}
+
+savePronunciationsButton.addEventListener("click", async () => {
+  savePronunciationsButton.disabled = true;
+  pronunciationStatus.textContent = "Đang lưu từ điển";
+  try {
+    const pronunciations = JSON.parse(pronunciationEditor.value || "{}");
+    const response = await fetch("/api/iris/pronunciations", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({pronunciations})
+    });
+    const result = await response.json();
+    if (!response.ok || result.error) throw new Error(result.error || "save failed");
+    pronunciationEditor.value = JSON.stringify(result.pronunciations, null, 2);
+    pronunciationStatus.textContent = "Đã lưu từ điển phát âm";
+  } catch (error) {
+    pronunciationStatus.textContent = error instanceof SyntaxError
+      ? "JSON không hợp lệ"
+      : (error.message || "Không lưu được từ điển phát âm");
+  } finally {
+    savePronunciationsButton.disabled = false;
+  }
+});
+
+void loadPronunciations();

@@ -6,6 +6,7 @@ Ticket: [02 — Call Iris without touching Android](../../.scratch/iris/issues/0
 
 - Deterministic evals cover the configured wake phrase, unrelated speech and a wake-only greeting — pass.
 - The offline wake match/non-match criterion is covered; false-activation and miss counts still require phone listening trials.
+- Deterministic UI contract check confirms the hands-free control exposes `aria-pressed`, shows the waiting state and stops the microphone track when disabled. Android indicator visibility still needs device review.
 - Focused deterministic evals for Iris voice and dashboard routes — pass. 14 passed.
 - JavaScript syntax checks for both Iris scripts — pass.
 - Ruff check on dashboard and affected evals — pass.

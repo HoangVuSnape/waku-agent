@@ -95,6 +95,7 @@ EXPECTED = {
     "/api/iris/speech": "block",
     "/api/iris/cancel": "block",
     "/api/iris/permissions": "block",
+    "/api/iris/pronunciations": "block",
     "/api/reveal": "block",
 }
 

@@ -7,6 +7,7 @@ let handsfreeFrames = [], handsfreeQuiet = 0, handsfreeBusy = false;
 let irisFollowupUntil = 0, irisSpeaking = false;
 let irisFollowupTimer = null;
 let handsfreeAbortController = null;
+const correctedSpeech = new URLSearchParams(location.search).get("pronunciation") === "corrected";
 
 window.addEventListener("offline", () => {
   discardHandsfreeRequest();
@@ -170,7 +171,7 @@ async function speakHandsfree(text, signal) {
   const response = await fetch("/api/iris/speech", {
     method: "POST",
     headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({text})
+    body: JSON.stringify({text, corrected: correctedSpeech})
   });
   const {segments} = await response.json();
   if (signal.aborted) return;

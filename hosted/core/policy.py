@@ -156,6 +156,7 @@ DECISIONS: dict[str, str] = {
     "/api/iris/speech": BLOCK,
     "/api/iris/cancel": BLOCK,
     "/api/iris/permissions": BLOCK,
+    "/api/iris/pronunciations": BLOCK,
     "/api/reveal": BLOCK,
 }
 
@@ -180,6 +181,7 @@ BLOCK_MESSAGES: dict[str, str] = {
     "/api/iris/speech": VOICE_BLOCKED,
     "/api/iris/cancel": VOICE_BLOCKED,
     "/api/iris/permissions": VOICE_BLOCKED,
+    "/api/iris/pronunciations": VOICE_BLOCKED,
     "/api/reveal": REVEAL_BLOCKED,
 }
 

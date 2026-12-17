@@ -29,6 +29,15 @@ section {
 section.admin { align-items: flex-start; text-align: left; }
 section.admin .danger, .danger { color: var(--bad); font-weight: 700; }
 section.admin label { display: flex; gap: .75rem; align-items: center; }
+section.admin textarea {
+  width: 100%;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  padding: .75rem;
+  background: var(--surface-bg);
+  color: var(--text-ink);
+  font: var(--text-sm) var(--face-mono);
+}
 section.admin button {
   border: 1px solid var(--rule);
   border-radius: var(--radius);

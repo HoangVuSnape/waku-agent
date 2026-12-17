@@ -4,6 +4,7 @@ const statusLine = document.getElementById("status");
 const transcript = document.getElementById("transcript");
 const reply = document.getElementById("reply");
 const confirmationWarning = document.getElementById("confirmation-warning");
+const correctedSpeech = new URLSearchParams(location.search).get("pronunciation") === "corrected";
 
 function showConfirmationWarning(confirmation) {
   confirmationWarning.textContent = confirmation?.warning || "";
@@ -125,7 +126,7 @@ async function speak(text) {
   const response = await fetch("/api/iris/speech", {
     method: "POST",
     headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({text})
+    body: JSON.stringify({text, corrected: correctedSpeech})
   });
   const {segments} = await response.json();
   const voices = speechSynthesis.getVoices();

@@ -48,6 +48,7 @@ POST_ROUTES = {
     "/api/iris/speech",
     "/api/iris/cancel",
     "/api/iris/permissions",
+    "/api/iris/pronunciations",
 }
 
 # Paths served on GET, either exactly or as a prefix.
@@ -62,6 +63,7 @@ GET_PATHS = {
     "/iris",
     "/iris/admin",
     "/api/iris/permissions",
+    "/api/iris/pronunciations",
     # spec 008: the chat column alone, for waku.one to frame
     "/embed/chat",
     # spec 012: the Observability page's turns, tools, memory, spend, evals

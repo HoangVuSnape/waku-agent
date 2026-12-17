@@ -101,6 +101,16 @@ fails, Waku reports that its contents are unknown instead of saying the day is
 empty. A Google write failure never rolls back the local event, and attendee
 notifications are suppressed (`sendUpdates=none`).
 
+## Iris bilingual TTS pronunciation trial
+
+The Iris admin page stores speech-only pronunciation overrides in
+`iris-pronunciations.json` under the configured `WAKU_HOME`. Add only
+pronunciations that have been reviewed. Open `/iris` for the language-aware
+baseline, then `/iris?pronunciation=corrected` to hear the same reply with the
+dictionary. The displayed transcript and chat history always keep the original
+text. Each entry maps the original phrase to spoken text and a `vi-VN` or
+`en-US` voice language.
+
 ## Share one memory with your other agents (Waku Memory)
 
 Waku's own memory is local. Each fact is also written to `~/.waku/memory/`,
