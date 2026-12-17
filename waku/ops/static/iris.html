@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f7f5f0">
+  <title>Iris</title>
+  <link rel="stylesheet" href="/static/design/tokens.css">
+  <link rel="stylesheet" href="/static/design/type.css">
+  <link rel="stylesheet" href="/static/iris.css">
+</head>
+<body>
+  <main>
+    <header><a href="/">Waku</a><span id="status" role="status">Sẵn sàng</span></header>
+    <section aria-live="polite">
+      <h1>Iris</h1>
+      <p id="transcript">Chào anh Vũ, anh cần gì không?</p>
+      <button id="talk" type="button" aria-pressed="false">Nhấn để nói</button>
+      <p id="reply"></p>
+    </section>
+    <footer>Giọng nói được xử lý qua Waku trên máy chủ của anh.</footer>
+  </main>
+  <script src="/static/iris.js"></script>
+</body>
+</html>

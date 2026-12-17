@@ -55,6 +55,7 @@ GET_PATHS = {
     "/api/reveal",
     "/api/compare/history",
     "/static/",
+    "/iris",
     # spec 008: the chat column alone, for waku.one to frame
     "/embed/chat",
     # spec 012: the Observability page's turns, tools, memory, spend, evals
@@ -64,7 +65,7 @@ GET_PATHS = {
 # Streaming endpoints. These are what the dashboard actually uses for chat and
 # racing; the browser reads them as SSE, so they are handled before the router.
 STREAM_ROUTES = {"/api/chat/stream", "/api/compare/stream", "/api/voice",
-                 "/api/graph/stream"}
+                 "/api/graph/stream", "/api/iris/stream"}
 
 # Every path do_GET matches, exactly or as a prefix. Group A's Judgment Arena
 # and Memory Arena added routes here without ever landing in GET_PATHS above —

@@ -88,7 +88,8 @@ def chat(message: str) -> dict:
     return final
 
 
-def chat_stream(message: str, emit) -> None:
+def chat_stream(message: str, emit, *, session_id: str | None = None,
+                source: str = "dashboard") -> None:
     """Run one turn, calling emit(kind, event) for every harness event AS it
     happens — gate decision, tool calls, and the reply text token by token —
     so the browser can show thinking stream in (like the CLI/voice do). Ends
@@ -111,10 +112,18 @@ def chat_stream(message: str, emit) -> None:
 
     with agent_lock:
         agent = get_agent()
-        maybe_rotate_session(agent)
-        start = datetime.now(UTC)
-        result = agent.respond(message, observer=observer, source="dashboard", stream=True)
-        latency_ms = int((datetime.now(UTC) - start).total_seconds() * 1000)
+        previous_session = agent.session.session_id
+        try:
+            if session_id:
+                agent.session.switch(session_id)
+            else:
+                maybe_rotate_session(agent)
+            start = datetime.now(UTC)
+            result = agent.respond(message, observer=observer, source=source, stream=True)
+            latency_ms = int((datetime.now(UTC) - start).total_seconds() * 1000)
+        finally:
+            if session_id:
+                agent.session.switch(previous_session)
 
     gate = next((e for e in events if e["kind"] == "gate"), None)
     cons = next((e for e in events if e["kind"] == "consolidation"), None)
@@ -1073,7 +1082,10 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
-        if self.path == "/api/data":
+        if self.path == "/iris" or self.path.startswith("/iris?"):
+            self._send((STATIC / "iris.html").read_bytes(),
+                       "text/html; charset=utf-8", no_cache=True)
+        elif self.path == "/api/data":
             self._send(json.dumps(collect(), default=str).encode(), "application/json")
         elif self.path == "/api/session" or self.path.startswith("/api/session?"):
             # The two reads of chat history, for the hosted front door
@@ -1226,6 +1238,30 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 chat_stream(message, emit)
             except Exception as exc:  # surface as a terminal event, don't 500
+                emit("done", {"error": error_text(exc)})
+            return
+        if self.path == "/api/iris/stream":
+            payload = json.loads(self.rfile.read(length) or "{}")
+            message = (payload.get("message") or "").strip()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-cache")
+            self.end_headers()
+
+            def emit(kind, ev):
+                try:
+                    self.wfile.write(
+                        f"data: {json.dumps({'kind': kind, **ev}, default=str)}\n\n".encode())
+                    self.wfile.flush()
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+
+            if not message:
+                emit("done", {"error": "empty message"})
+                return
+            try:
+                chat_stream(message, emit, session_id="iris", source="voice")
+            except Exception as exc:
                 emit("done", {"error": error_text(exc)})
             return
         # /api/compare/stream races several models, emitting each result as it lands.
