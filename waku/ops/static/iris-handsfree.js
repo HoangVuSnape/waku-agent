@@ -12,7 +12,7 @@ const handsfreeCorrectedSpeech =
 
 window.addEventListener("offline", () => {
   discardHandsfreeRequest();
-  handsfreeStatus.textContent = "Mất mạng; âm thanh đang xử lý đã được bỏ";
+  if (handsfreeStream) handsfreeStatus.textContent = "Mất mạng. Thử lại khi có kết nối.";
 });
 window.addEventListener("online", () => {
   if (handsfreeStream) handsfreeStatus.textContent = "Đang chờ Hey Iris";
@@ -21,6 +21,7 @@ window.addEventListener("online", () => {
 handsfreeButton.addEventListener("click", async () => {
   if (handsfreeStream) {
     stopHandsfree();
+    handsfreeStatus.textContent = "Sẵn sàng";
     return;
   }
   if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
@@ -28,6 +29,8 @@ handsfreeButton.addEventListener("click", async () => {
     return;
   }
   try {
+    button.disabled = true;
+    handsfreeButton.disabled = true;
     handsfreeStream = await navigator.mediaDevices.getUserMedia({audio: true});
     handsfreeContext = new AudioContext();
     const input = handsfreeContext.createMediaStreamSource(handsfreeStream);
@@ -43,6 +46,9 @@ handsfreeButton.addEventListener("click", async () => {
     handsfreeStatus.textContent = error.name === "NotAllowedError"
       ? "Chưa được cấp quyền microphone"
       : "Không mở được microphone";
+  } finally {
+    button.disabled = false;
+    handsfreeButton.disabled = false;
   }
 });
 
@@ -77,38 +83,49 @@ async function processHandsfreePhrase(frames, rate) {
   const controller = new AbortController();
   handsfreeAbortController = controller;
   try {
-    const transcription = await fetch("/api/voice", {
-      method: "POST", body: encodeHandsfreeWav(frames, rate), signal: controller.signal
-    }).then(response => response.json());
+    const transcription = await runIrisStage(
+      "Đang nhận dạng giọng nói", "Nhận dạng giọng nói quá lâu. Bạn có thể thử lại.", 30000,
+      () => fetch("/api/voice", {
+        method: "POST", body: encodeHandsfreeWav(frames, rate), signal: controller.signal
+      }).then(response => response.json()), controller
+    );
     if (controller.signal.aborted) return;
-    if (!transcription.text || transcription.error) return;
+    if (transcription.error) throw new Error(transcription.error);
+    if (!transcription.text) return;
 
-    const wake = await fetch("/api/iris/wake", {
-      method: "POST",
-      headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({text: transcription.text}), signal: controller.signal
-    }).then(response => response.json());
+    const wake = await runIrisStage(
+      "Đang kiểm tra Hey Iris", "Kiểm tra Hey Iris quá lâu. Bạn có thể thử lại.", 10000,
+      signal => fetch("/api/iris/wake", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({text: transcription.text}), signal
+      }).then(response => response.json()), controller
+    );
     if (controller.signal.aborted) return;
     if (wake.stop) {
       irisFollowupUntil = 0;
       clearTimeout(irisFollowupTimer);
-      await fetch("/api/iris/cancel", {method: "POST"});
+      void fetch("/api/iris/cancel", {method: "POST"}).catch(() => {});
       handsfreeStatus.textContent = "Đang chờ Hey Iris";
       return;
     }
     if (Date.now() < irisFollowupUntil) {
       handsfreeTranscript.textContent = transcription.text;
-      await askHandsfreeIris(transcription.text, controller.signal);
+      await answerHandsfreeIris(transcription.text, controller);
       return;
     }
     if (!wake.matched) return;
 
     handsfreeTranscript.textContent = transcription.text;
-    if (wake.message) await askHandsfreeIris(wake.message, controller.signal);
-    else await speakHandsfree("Chào anh Vũ, anh cần gì không?", controller.signal);
+    if (wake.message) await answerHandsfreeIris(wake.message, controller);
+    else await playHandsfreeReply("Chào anh Vũ, anh cần gì không?", controller);
     armIrisFollowup();
   } catch (error) {
-    if (error.name !== "AbortError") handsfreeReply.textContent = error.message;
+    if (handsfreeAbortController === controller && error.name !== "AbortError") {
+      stopHandsfree();
+      handsfreeStatus.textContent = error.message;
+      button.textContent = "Nhấn để thử lại";
+    }
   } finally {
     if (handsfreeAbortController === controller) {
       handsfreeAbortController = null;
@@ -118,8 +135,23 @@ async function processHandsfreePhrase(frames, rate) {
   }
 }
 
+async function answerHandsfreeIris(message, controller) {
+  const spoken = await runIrisStage(
+    "Đang hỏi Waku", "Waku trả lời quá lâu. Bạn có thể thử lại.", 60000,
+    signal => askHandsfreeIris(message, signal), controller
+  );
+  if (controller.signal.aborted) return;
+  await playHandsfreeReply(spoken, controller);
+}
+
+function playHandsfreeReply(text, controller) {
+  return runIrisStage(
+    "Đang đọc câu trả lời", "Phát giọng nói quá lâu. Bạn có thể đọc câu trả lời bên dưới.", 60000,
+    signal => speakHandsfree(text, signal), controller
+  );
+}
+
 async function askHandsfreeIris(message, signal) {
-  handsfreeStatus.textContent = "Đang hỏi Waku";
   const response = await fetch("/api/iris/stream", {
     method: "POST",
     headers: {"Content-Type": "application/json"},
@@ -150,10 +182,8 @@ async function askHandsfreeIris(message, signal) {
   if (!answer) throw new Error("Waku trả lời rỗng");
   if (signal.aborted) return;
   handsfreeReply.textContent = answer;
-  const spoken = [confirmationWarning.hidden ? "" : confirmationWarning.textContent, answer]
+  return [confirmationWarning.hidden ? "" : confirmationWarning.textContent, answer]
     .filter(Boolean).join(". ");
-  await speakHandsfree(spoken, signal);
-  armIrisFollowup();
 }
 
 function armIrisFollowup() {
@@ -172,7 +202,7 @@ async function speakHandsfree(text, signal) {
   const response = await fetch("/api/iris/speech", {
     method: "POST",
     headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({text, corrected: handsfreeCorrectedSpeech})
+    body: JSON.stringify({text, corrected: handsfreeCorrectedSpeech}), signal
   });
   const {segments} = await response.json();
   if (signal.aborted) return;
@@ -182,14 +212,7 @@ async function speakHandsfree(text, signal) {
   try {
     for (const segment of segments) {
       if (signal.aborted) return;
-      await new Promise(resolve => {
-        const utterance = new SpeechSynthesisUtterance(segment.text);
-        utterance.lang = segment.lang;
-        utterance.voice = voices.find(voice =>
-          voice.lang.toLowerCase().startsWith(segment.lang.slice(0, 2).toLowerCase())) || null;
-        utterance.onend = utterance.onerror = resolve;
-        speechSynthesis.speak(utterance);
-      });
+      await playIrisSegment(segment, voices, signal);
     }
   } finally {
     irisSpeaking = false;

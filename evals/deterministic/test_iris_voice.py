@@ -1,4 +1,6 @@
+import shutil
 import sqlite3
+import subprocess
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -7,6 +9,19 @@ import pytest
 
 from evals.helpers import ScriptedClient, make_waku, response, text_block
 from waku.ops import dashboard
+
+
+def test_iris_phone_reports_the_current_stage_and_recovers_from_timeout():
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node is required to run the offline phone UI eval")
+    root = Path(__file__).resolve().parents[2]
+    static = root / "waku/ops/static"
+    subprocess.run(
+        [node, str(Path(__file__).with_name("iris_phone_timeout.js")),
+         str(static / "iris.js"), str(static / "iris-handsfree.js")],
+        check=True, timeout=10,
+    )
 
 
 def test_iris_turn_uses_its_own_session_and_voice_source(monkeypatch, tmp_path):

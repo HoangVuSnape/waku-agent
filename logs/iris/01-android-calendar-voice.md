@@ -35,3 +35,15 @@ Ticket: [01 — Android calendar voice round trip](../../.scratch/iris/issues/01
 - Read-only live Google Calendar probe on Linux — pass using the legacy `token.json` read fallback. Aggregate only: 4 events in the queried 10-day window, 1 today and 3 in the next seven days. Event titles and times were omitted; nothing was created, edited or deleted.
 - Linux has no copied LLM API key or separate Google write token. No LLM turn, write-consent flow, or Calendar mutation was attempted. Android is not connected.
 - Still open: identify the known trip event by date/time without changing it; run the authenticated Caddy phone route on Linux; verify dashboard/Iris session and shared-memory behavior; measure Linux voice latency, RAM and swap; complete Android audio/wake/follow-up acceptance.
+
+## Android phone trial preparation
+
+- Started Waku on Linux loopback and Caddy v2.11.9 on the Linux Wi-Fi interface at port 8443. Used the repo's Iris route allowlist, an internal CA and a separate trial login. The Caddy release archive passed its official SHA-512 checksum check.
+- On Linux, verified authenticated requests to `/iris` and its main JavaScript returned 200. Unauthenticated `/iris` returned 401. With authentication, `/iris/admin` and `/api/data` returned 404. From Windows, a request that trusted the exported public CA also reached the login challenge.
+- Exported the public CA certificate and the separate trial password to the Windows user's Iris-Android folder. Android certificate installation, microphone permission and the real spoken Calendar turn remain open.
+
+## Phone status and retry
+
+- A phone-page screenshot showed the push-to-talk button processing while the hands-free listener displayed its idle status. Both modes used the same status line. Pressing the talk button now pauses hands-free listening and gives the manual turn control of the status line.
+- The page displays recognition, Waku response and playback as separate stages. The client stops waiting after 30 seconds for recognition or 60 seconds for the Waku reply and makes the retry button available. A timed-out request is never submitted again automatically.
+- Offline phone UI eval reproduced the status conflict before the fix, then verified stage labels, abort signals and retry controls with simulated timeouts. Focused Iris voice and speech evals: 38 passed.

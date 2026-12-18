@@ -12,6 +12,22 @@ function showConfirmationWarning(confirmation) {
 }
 let irisPttExpiry = null;
 
+async function runIrisStage(label, timeoutMessage, milliseconds, run, controller = new AbortController()) {
+  statusLine.textContent = label;
+  let timer;
+  const deadline = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error(timeoutMessage));
+      controller.abort();
+    }, milliseconds);
+  });
+  try {
+    return await Promise.race([run(controller.signal), deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 button.addEventListener("click", async () => {
   if (stream) return finishRecording();
   await beginRecording();
@@ -27,6 +43,9 @@ async function beginRecording() {
     return;
   }
   try {
+    button.disabled = true;
+    handsfreeButton.disabled = true;
+    if (handsfreeStream) stopHandsfree();
     stream = await navigator.mediaDevices.getUserMedia({audio: true});
     context = new AudioContext();
     const input = context.createMediaStreamSource(stream);
@@ -48,6 +67,9 @@ async function beginRecording() {
     statusLine.textContent = error.name === "NotAllowedError"
       ? "Chưa được cấp quyền microphone"
       : "Không mở được microphone";
+    handsfreeButton.disabled = false;
+  } finally {
+    button.disabled = false;
   }
 }
 
@@ -61,40 +83,49 @@ async function finishRecording() {
   button.disabled = true;
   button.textContent = "Đang xử lý";
   button.setAttribute("aria-pressed", "false");
-  statusLine.textContent = "Đang chuyển lời nói thành chữ";
+  let retry = false;
   try {
-    const result = await fetch("/api/voice", {
-      method: "POST", body: encodeWav(chunks, rate)
-    }).then(response => response.json());
+    const result = await runIrisStage(
+      "Đang nhận dạng giọng nói", "Nhận dạng giọng nói quá lâu. Bạn có thể thử lại.", 30000,
+      signal => fetch("/api/voice", {
+        method: "POST", body: encodeWav(chunks, rate), signal
+      }).then(response => response.json())
+    );
     if (result.error) throw new Error(result.error);
     transcript.textContent = result.text || "Không nhận được lời nói";
-    if (!result.text) return;
-    statusLine.textContent = "Đang hỏi Waku";
-    const answer = await askIris(result.text);
+    if (!result.text) throw new Error("Không nhận được lời nói. Bạn có thể thử lại.");
+    const answer = await runIrisStage(
+      "Đang hỏi Waku", "Waku trả lời quá lâu. Bạn có thể thử lại.", 60000,
+      signal => askIris(result.text, signal)
+    );
     reply.textContent = answer;
     const spoken = [confirmationWarning.hidden ? "" : confirmationWarning.textContent, answer]
       .filter(Boolean).join(". ");
-    await speak(spoken);
+    await runIrisStage(
+      "Đang đọc câu trả lời", "Phát giọng nói quá lâu. Bạn có thể đọc câu trả lời bên dưới.", 60000,
+      signal => speak(spoken, signal)
+    );
     clearTimeout(irisPttExpiry);
     irisPttExpiry = setTimeout(
       () => fetch("/api/iris/cancel", {method: "POST"}), 8000
     );
     statusLine.textContent = "Sẵn sàng";
   } catch (error) {
-    reply.textContent = error.message;
-    statusLine.textContent = "Không hoàn thành được yêu cầu";
+    retry = true;
+    statusLine.textContent = error.message;
   } finally {
     chunks = [];
     button.disabled = false;
-    button.textContent = "Nhấn để nói";
+    handsfreeButton.disabled = false;
+    button.textContent = retry ? "Nhấn để thử lại" : "Nhấn để nói";
   }
 }
 
-async function askIris(message) {
+async function askIris(message, signal) {
   const response = await fetch("/api/iris/stream", {
     method: "POST",
     headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({message})
+    body: JSON.stringify({message}), signal
   });
   if (!response.ok || !response.body) throw new Error("Waku chưa trả lời được");
   const reader = response.body.getReader();
@@ -111,6 +142,7 @@ async function askIris(message) {
       if (!line) continue;
       const data = JSON.parse(line.slice(6));
       if (data.kind === "done") {
+        signal.throwIfAborted();
         if (data.error) throw new Error(data.error);
         answer = data.reply || "";
         showConfirmationWarning(data.confirmation);
@@ -121,26 +153,40 @@ async function askIris(message) {
   return answer;
 }
 
-async function speak(text) {
+async function speak(text, signal) {
   if (!("speechSynthesis" in window)) return;
   const response = await fetch("/api/iris/speech", {
     method: "POST",
     headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({text, corrected: correctedSpeech})
+    body: JSON.stringify({text, corrected: correctedSpeech}), signal
   });
   const {segments} = await response.json();
   const voices = speechSynthesis.getVoices();
   speechSynthesis.cancel();
   for (const segment of segments) {
-    await new Promise(resolve => {
-      const utterance = new SpeechSynthesisUtterance(segment.text);
-      utterance.lang = segment.lang;
-      utterance.voice = voices.find(voice =>
-        voice.lang.toLowerCase().startsWith(segment.lang.slice(0, 2).toLowerCase())) || null;
-      utterance.onend = utterance.onerror = resolve;
-      speechSynthesis.speak(utterance);
-    });
+    await playIrisSegment(segment, voices, signal);
   }
+}
+
+function playIrisSegment(segment, voices, signal) {
+  signal.throwIfAborted();
+  return new Promise(resolve => {
+    const utterance = new SpeechSynthesisUtterance(segment.text);
+    utterance.lang = segment.lang;
+    utterance.voice = voices.find(voice =>
+      voice.lang.toLowerCase().startsWith(segment.lang.slice(0, 2).toLowerCase())) || null;
+    function finish() {
+      signal.removeEventListener("abort", cancel);
+      resolve();
+    }
+    function cancel() {
+      speechSynthesis.cancel();
+      finish();
+    }
+    utterance.onend = utterance.onerror = finish;
+    signal.addEventListener("abort", cancel, {once: true});
+    speechSynthesis.speak(utterance);
+  });
 }
 
 function encodeWav(parts, rate) {
