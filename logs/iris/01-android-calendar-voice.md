@@ -22,3 +22,7 @@ Ticket: [01 — Android calendar voice round trip](../../.scratch/iris/issues/01
 - The full WSL run exposed three dashboard event/report evals failing because regular dashboard turns accessed optional Iris session/tool state. `chat_stream` now switches sessions only for an explicit Iris session and wraps tools only for voice; the three regression evals and 67 related dashboard/research/Iris tests pass after the fix.
 - Post-fix full deterministic suite in a clean WSL/Linux Python 3.12 checkout: 3,171 passed, 215 skipped, 21 failed. The same 21 failures in hosted autodeploy/install and turn-eval tests reproduced on PR base `4b69b321`; they are baseline failures in this environment, not introduced by the Iris branch.
 - Linux deployment, home-network reachability, Android certificate trust/authentication, and denial of dashboard/admin routes over the live phone URL remain unverified.
+
+## 2026-12-18 20:35 Asia/Saigon
+
+- Environment preflight from the current Windows workspace — blocked: WSL Ubuntu is available, but `credentials.json` is absent from the default Waku credential locations checked (current `WAKU_HOME` is unset; the default WSL home has no file). Docker and Android Debug Bridge are not installed or available on PATH. No credential contents or runtime data were read. This workspace cannot perform the live Calendar or Android acceptance.
