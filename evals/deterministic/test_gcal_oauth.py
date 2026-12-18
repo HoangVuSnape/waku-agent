@@ -117,7 +117,7 @@ def _install_fake_oauth_modules(monkeypatch, *, execute_error: Exception | None 
             super().__init__(message)
 
     class FakeRequest:
-        def execute(self, *, num_retries):
+        def execute(self, *, num_retries=None):
             captured["num_retries"] = num_retries
             if execute_error is not None:
                 if isinstance(execute_error, tuple):
@@ -422,6 +422,24 @@ def test_google_calendar_token_loading_uses_default_event_scopes(
     assert captured["loaded_token_path"] == str(token_file)
     assert captured["loaded_scopes"] is None
     assert captured["scope_check"] == [google_calendar.READONLY_SCOPE]
+
+
+def test_legacy_calendar_token_supplies_reads_but_not_event_edits(
+    tmp_path, monkeypatch
+):
+    captured = _install_fake_oauth_modules(monkeypatch)
+    legacy_token = tmp_path / "token.json"
+    legacy_token.write_text('{"token": "existing"}', encoding="utf-8")
+
+    assert google_calendar.is_connected(tmp_path)
+    result = google_calendar.list_google_events(
+        tmp_path, start="2026-12-18", end="2026-12-18"
+    )
+    assert result == "No Google Calendar events between 2026-12-18 and 2026-12-18."
+    assert captured["loaded_token_path"] == str(legacy_token)
+
+    with pytest.raises(RuntimeError, match="/connect google-write"):
+        google_calendar.edit_google_event(tmp_path, "event-7", {"summary": "Changed"})
 
 
 def test_google_calendar_refuses_read_only_token_for_write_scope(tmp_path, monkeypatch):

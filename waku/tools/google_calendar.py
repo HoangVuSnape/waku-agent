@@ -64,6 +64,10 @@ def _write_token_path(home: Path) -> Path:
     return home / "google-write-token.json"
 
 
+def _legacy_token_path(home: Path) -> Path:
+    return home / "token.json"
+
+
 def _load_credentials(home: Path, scopes: list[str], *, write: bool = False):
     """Cached token → refresh if stale → None. Never launches a browser: that
     only happens in connect(), so a chat turn can never block on a consent
@@ -75,7 +79,7 @@ def _load_credentials(home: Path, scopes: list[str], *, write: bool = False):
         return None
 
     paths = [_write_token_path(home)] if write else [
-        _token_path(home), _write_token_path(home)
+        _token_path(home), _write_token_path(home), _legacy_token_path(home)
     ]
     for path in paths:
         if not path.exists():
@@ -252,4 +256,6 @@ def is_connected(home: Path) -> bool:
     """True when a usable token exists. Cheap and side-effect free: callers use
     this to decide whether to even mention Google, so it must never trigger a
     browser or a network call."""
-    return _token_path(home).exists() or _write_token_path(home).exists()
+    return any(path.exists() for path in (
+        _token_path(home), _write_token_path(home), _legacy_token_path(home)
+    ))

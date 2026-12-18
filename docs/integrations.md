@@ -90,6 +90,11 @@ per action in the Iris admin page, then require a read-back warning and a
 separate confirmation. Until write access is connected, the event stays
 unchanged.
 
+For compatibility, Calendar reads can also use a legacy `token.json` in the
+configured Waku home when its scopes allow reading events. Iris never uses
+that legacy token to authorize an edit or deletion; those actions require the
+separate `google-write-token.json` consent.
+
 Nothing secret ever needs to live in the repo: the client file is read once by
 `gcloud`, and the credentials it mints land in `~/.config/gcloud/`. (`.gitignore`
 also blocks `credentials.json` and `*token*.json` as a second line of defence.)
