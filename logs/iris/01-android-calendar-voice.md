@@ -90,3 +90,11 @@ Ticket: [01 — Android calendar voice round trip](../../.scratch/iris/issues/01
 - Focused pytest (Iris and turn receipts) passed 61 on Windows, 57 with 4 skipped on Linux. Ruff passed for the changed Python files. The browser harness rejects waiting for another stream read after the answer.
 - Three read-only requests over Serve for today's schedule returned voice_reply at 2.360, 0.765 and 0.766 s. All three stored Google rows and included the known test event in the answer. Each had zero loop iterations. A specific-date control used two iterations and returned voice_reply at 5.469 s.
 - The synthetic recognition sample took 6.047 s cold and 3.046 s warm at 48 kHz. Two 16 kHz runs took 2.891 and 2.875 s. Production audio remains unchanged pending bilingual checks. Device send-to-speech onset still needs Wi-Fi and cellular tests.
+
+## Vivo latency investigation
+
+- The original four Iris turns spent 17.238, 3.495, 1.580 and 81.057 seconds in the server before persistence. Three recognition variants missed direct day reads. The final gate and model took 3.389 and 77.669 seconds. The first turn also had two upstream 400 responses.
+- Same synthetic prompt through 9Router at 2048 tokens, two trials per model. Groq GPT OSS 20B took 1.16 and 0.67 seconds and returned both answers. OpenRouter Nemotron 3.5 Lightning free took 26.12 and 28.70 seconds, one truncated. This compares model routes, not networks alone.
+- Trial process sets WAKU_IRIS_MODEL=groq/openai/gpt-oss-20b for classic Iris gate, loop and consolidation. Unset to restore defaults. A prior run spent 47 seconds waiting for consolidation after a direct answer. The next observed consolidation used Groq and the terminal event arrived 2.31 seconds after voice_reply.
+- Three exact read-only ASR aliases and one ambiguous time follow-up were replayed over Serve. Response-ready times were 1.782, 0.781, 0.969 and 0.203 seconds. The fourth requests clarification. Replays append to Iris history. Device speech onset and recognition accuracy for new speakers remain unverified.
+- Focused pytest on Windows passed 74 cases. Linux passed 69 with 4 skipped on the first revision after retrying a flaky proxy test, then 6 focused latency cases on the final revision. Ruff passed.

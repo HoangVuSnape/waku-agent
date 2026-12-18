@@ -38,3 +38,49 @@ def test_google_rows_and_failures():
     assert summarize(row, "Mai") == "Mai, cả ngày, Sprint planning."
     assert "Chưa đọc" in summarize("Google Calendar read failed.", "Mai")
     assert "không có" in summarize("No events found. Checked: Google Calendar.", "Mai")
+
+
+def test_observed_iris_transcripts_only_match_exact_read_requests():
+    from waku.gateway.iris_calendar import day_offset
+
+    assert day_offset("Hôm nay mình có lập trị không") == 0
+    assert day_offset("Ngày mai có lịch kỳ không.") == 1
+    assert day_offset("Hôm nay mình có ý vên gì không.") == 0
+    assert day_offset("Xóa hôm nay mình có ý vên gì không.") is None
+
+
+def test_iris_model_scoped_to_voice(tmp_path, monkeypatch):
+    from evals.helpers import response, text_block
+
+    client = ScriptedClient([
+        response([text_block('{"retrieve":false,"query":"","reason":"context"}')]),
+        response([text_block("10:00")]),
+        response([text_block('{"facts": []}')]),
+    ] * 2)
+    calls = []
+
+    def record(**kwargs):
+        calls.append(kwargs["model"])
+        return client._create(**kwargs)
+
+    client.messages.create = record
+    app = make_waku(tmp_path, client=client, iris_model="fast", model="normal",
+                    small_model="small", consolidate_every=1)
+    monkeypatch.setattr(dashboard, "get_agent", lambda: app)
+    events = []
+    dashboard.chat_stream("Cuộc họp đó bắt đầu lúc mấy giờ?", lambda k, e: events.append(e),
+                          session_id="iris", source="voice")
+    assert events[-1]["model"] == "fast"
+    app.respond("Another question", source="telegram")
+    assert calls == ["fast", "fast", "fast", "small", "normal", "small"]
+    app.close()
+
+
+def test_followup_does_not_guess_between_two_events():
+    from waku.gateway.iris_calendar import day_summary
+
+    history = [{"content": "Hôm nay mình có lịch gì?"},
+               {"content": "Hôm nay, 09:00, A. 10:00, B.\n[tools used: list_events]"}]
+    question = "Cuộc họp đó bắt đầu lúc mấy giờ?"
+    assert "tên sự kiện" in day_summary(question, None, None, history).reply
+    assert day_summary(question, None, None, []) is None

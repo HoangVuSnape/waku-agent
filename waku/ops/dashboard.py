@@ -230,7 +230,7 @@ def chat_stream(message: str, emit, *, session_id: str | None = None,
         "iterations": result.iterations,
         "latency_ms": latency_ms,
         # which brain answered — shown per card; a quick graph turn was the small model
-        "model": agent.settings.small_model if quick else agent.settings.model,
+        "model": agent.settings.small_model if quick else (getattr(result, "reply_model", "") or agent.settings.model),
         # Spec 011: the turn's receipt, the same object the chat log keeps in
         # meta.receipt, so a reopened thread draws the same line
         "receipt": getattr(result, "receipt", None),
@@ -1412,8 +1412,16 @@ class Handler(BaseHTTPRequestHandler):
             return
         # /api/voice takes a raw audio blob, not JSON — handle it first.
         if self.path == "/api/voice":
+            started = time.monotonic()
             raw = self.rfile.read(length)
-            self._send(json.dumps(transcribe_audio(raw)).encode(), "application/json")
+            received = time.monotonic()
+            result = transcribe_audio(raw)
+            if self.headers.get("X-Iris-Wake") == "1" and result.get("text"):
+                result["wake"] = iris_wake_result(result["text"])
+                print(f"Iris voice bytes={len(raw)} body_ms={int((received - started) * 1000)} "
+                      f"asr_ms={int((time.monotonic() - received) * 1000)} "
+                      f"wake={result['wake']['matched']}", flush=True)
+            self._send(json.dumps(result).encode(), "application/json")
             return
         # /api/chat/stream streams harness events (SSE) as the turn runs.
         if self.path == "/api/chat/stream":

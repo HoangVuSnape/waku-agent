@@ -9,6 +9,12 @@ from waku.loop.agent import LoopResult
 
 def day_offset(message):
     phrase = " ".join(message.casefold().split()).rstrip("?.!")
+    # Exact observed ASR variants only. Never rewrite the transcript or action requests.
+    phrase = {
+        "hôm nay mình có lập trị không": "hôm nay mình có lịch gì không",
+        "ngày mai có lịch kỳ không": "ngày mai có lịch gì không",
+        "hôm nay mình có ý vên gì không": "hôm nay mình có event gì không",
+    }.get(phrase, phrase)
     match = re.fullmatch(
         r"(hôm nay|ngày mai|mai) (?:(?:mình|tôi|anh) )?có (?:lịch|event|sự kiện) gì"
         r"(?: không)?|lịch (hôm nay|ngày mai)(?: của (?:mình|tôi|anh))?(?: có gì)?",
@@ -47,7 +53,15 @@ def summarize(output, label):
     return reply
 
 
-def day_summary(message, tools, notify):
+def day_summary(message, tools, notify, history):
+    question = " ".join(message.casefold().split()).rstrip("?.!")
+    if question == "cuộc họp đó bắt đầu lúc mấy giờ" and len(history) >= 2:
+        previous = history[-1]["content"].split("[tools used:", 1)[0]
+        if day_offset(history[-2]["content"]) is not None:
+            slots = re.findall(r"(?:^|, |\. )(\d{2}:\d{2}|cả ngày), ", previous)
+            if len(slots) > 1:
+                return LoopResult(reply="Anh muốn hỏi sự kiện nào trong lịch vừa đọc? "
+                                  "Anh nói tên sự kiện giúp em nhé.")
     offset = day_offset(message)
     if offset is None:
         return None

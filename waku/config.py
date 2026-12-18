@@ -180,6 +180,7 @@ class Settings:
     base_url: str | None = field(default_factory=lambda: os.getenv("WAKU_BASE_URL") or None)
     model: str = field(default_factory=lambda: os.getenv("WAKU_MODEL", ""))
     # Cheap model used by the retrieval gate and the consolidation summarizer.
+    iris_model: str = field(default_factory=lambda: os.getenv("WAKU_IRIS_MODEL", "").strip())
     small_model: str = field(default_factory=lambda: os.getenv("WAKU_SMALL_MODEL", ""))
     # Providers the user turned off in the dashboard (comma-separated ids).
     # Disabled providers are hidden from pickers/switchers; the ACTIVE provider

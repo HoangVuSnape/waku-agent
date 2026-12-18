@@ -80,6 +80,7 @@ class LoopResult:
     # Spec 011: what the turn did and cost (waku/ops/receipt.py), set by
     # Waku.respond once the turn is over. None for a bare run_loop call.
     receipt: dict | None = None
+    reply_model: str = ""
     # True when the turn hit max_iterations and the reply came from the one
     # tools-off call after it (guardrail 2), not from a natural end.
     limit_reached: bool = False

@@ -3,6 +3,7 @@ const fs = require("node:fs");
 const vm = require("node:vm");
 
 async function main() {
+  let greetingTest = false;
   const elements = new Map();
   const timers = new Map();
   let capture;
@@ -50,6 +51,11 @@ async function main() {
     fetch(path, options) {
       if (path === "/api/iris/cancel") return Promise.resolve({});
       if (path === "/api/voice" && !stallTranscription) {
+        if (greetingTest && options.headers?.["X-Iris-Wake"]) {
+          return Promise.resolve({ok: true, json: async () => ({
+            text: "Hey Iris", wake: {matched: true, message: "", stop: false}
+          })});
+        }
         return Promise.resolve({ok: true, json: async () => ({text: "Lịch hôm nay"})});
       }
       if (path === "/api/iris/stream" && completeTurn) {
@@ -127,6 +133,17 @@ async function main() {
   await elements.get("replay").click();
   assert.equal(status.textContent, "Sẵn sàng");
   assert.deepEqual(spokenLanguages, ["vi-VN", "vi-VN", "en-US"]);
+  assert.equal(speechRequests, 1);
+  greetingTest = true;
+  await talk.click();
+  await talk.click();
+  assert.equal(spokenLanguages.length, 4);
+  await handsfree.click();
+  capture.onaudioprocess(frame([0.5]));
+  for (let i = 0; i < 5; i++) capture.onaudioprocess(frame([0]));
+  await new Promise(setImmediate);
+  assert.equal(elements.get("reply").textContent, "Chào anh Vũ, anh cần gì không?");
+  assert.equal(spokenLanguages.length, 5);
   assert.equal(speechRequests, 1);
 }
 

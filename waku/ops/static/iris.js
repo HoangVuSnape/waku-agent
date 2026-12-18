@@ -114,15 +114,23 @@ async function finishRecording() {
     const result = await runIrisStage(
       "Đang nhận dạng giọng nói", "Nhận dạng giọng nói quá lâu. Bạn có thể thử lại.", 30000,
       signal => fetch("/api/voice", {
-        method: "POST", body: encodeWav(chunks, rate), signal
+        method: "POST", headers: {"X-Iris-Wake": "1"}, body: encodeWav(chunks, rate), signal
       }).then(response => response.json())
     );
     if (result.error) throw new Error(result.error);
     transcript.textContent = result.text || "Không nhận được lời nói";
     if (!result.text) throw new Error("Không nhận được lời nói. Bạn có thể thử lại.");
+    if (result.wake?.matched && !result.wake.message) {
+      showConfirmationWarning(null);
+      reply.textContent = irisGreeting;
+      rememberIrisSpeech(irisGreeting);
+      await greetIris();
+      statusLine.textContent = "Sẵn sàng";
+      return;
+    }
     const answer = await runIrisStage(
       "Đang hỏi Waku", "Waku trả lời quá lâu. Bạn có thể thử lại.", 60000,
-      signal => askIris(result.text, signal)
+      signal => askIris(result.wake?.message || result.text, signal)
     );
     reply.textContent = answer;
     const spoken = [confirmationWarning.hidden ? "" : confirmationWarning.textContent, answer]
@@ -259,4 +267,14 @@ function encodeWav(parts, rate) {
     offset += 2;
   }
   return new Blob([view], {type: "audio/wav"});
+}
+
+const irisGreeting = "Chào anh Vũ, anh cần gì không?";
+
+function greetIris(controller) {
+  return runIrisStage(
+    "Đang chào", "Chưa phát được lời chào.", 10000,
+    signal => playIrisSegment({text: irisGreeting, lang: "vi-VN"},
+      speechSynthesis.getVoices(), signal), controller
+  );
 }

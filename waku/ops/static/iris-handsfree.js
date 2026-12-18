@@ -87,14 +87,15 @@ async function processHandsfreePhrase(frames, rate) {
     const transcription = await runIrisStage(
       "Đang nhận dạng giọng nói", "Nhận dạng giọng nói quá lâu. Bạn có thể thử lại.", 30000,
       () => fetch("/api/voice", {
-        method: "POST", body: encodeHandsfreeWav(frames, rate), signal: controller.signal
+        method: "POST", headers: {"X-Iris-Wake": "1"},
+        body: encodeHandsfreeWav(frames, rate), signal: controller.signal
       }).then(response => response.json()), controller
     );
     if (controller.signal.aborted) return;
     if (transcription.error) throw new Error(transcription.error);
     if (!transcription.text) return;
 
-    const wake = await runIrisStage(
+    const wake = transcription.wake || await runIrisStage(
       "Đang kiểm tra Hey Iris", "Kiểm tra Hey Iris quá lâu. Bạn có thể thử lại.", 10000,
       signal => fetch("/api/iris/wake", {
         method: "POST",
@@ -110,7 +111,7 @@ async function processHandsfreePhrase(frames, rate) {
       handsfreeStatus.textContent = "Đang chờ Hey Iris";
       return;
     }
-    if (Date.now() < irisFollowupUntil) {
+    if (!wake.matched && Date.now() < irisFollowupUntil) {
       handsfreeTranscript.textContent = transcription.text;
       await answerHandsfreeIris(transcription.text, controller);
       return;
@@ -119,7 +120,16 @@ async function processHandsfreePhrase(frames, rate) {
 
     handsfreeTranscript.textContent = transcription.text;
     if (wake.message) await answerHandsfreeIris(wake.message, controller);
-    else await playHandsfreeReply("Chào anh Vũ, anh cần gì không?", controller);
+    else {
+      handsfreeReply.textContent = irisGreeting;
+      irisSpeaking = true;
+      try {
+        await greetIris(controller);
+      } finally {
+        irisSpeaking = false;
+      }
+    }
+    if (controller.signal.aborted) return;
     armIrisFollowup();
   } catch (error) {
     if (handsfreeAbortController === controller && error.name !== "AbortError") {
