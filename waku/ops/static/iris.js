@@ -3,6 +3,7 @@ const button = document.getElementById("talk");
 const statusLine = document.getElementById("status");
 const transcript = document.getElementById("transcript");
 const reply = document.getElementById("reply");
+const replayButton = document.getElementById("replay");
 const confirmationWarning = document.getElementById("confirmation-warning");
 const correctedSpeech = new URLSearchParams(location.search).get("pronunciation") === "corrected";
 
@@ -11,6 +12,30 @@ function showConfirmationWarning(confirmation) {
   confirmationWarning.hidden = !confirmation?.warning;
 }
 let irisPttExpiry = null;
+let lastIrisSpeech = "";
+let cachedIrisSpeech = null;
+
+function rememberIrisSpeech(text) {
+  lastIrisSpeech = text;
+  replayButton.hidden = !text;
+}
+
+replayButton.addEventListener("click", async () => {
+  if (!lastIrisSpeech || button.disabled || stream) return;
+  if (handsfreeStream) stopHandsfree();
+  replayButton.disabled = button.disabled = handsfreeButton.disabled = true;
+  try {
+    await runIrisStage(
+      "Đang đọc câu trả lời", "Phát giọng nói quá lâu. Bạn có thể bấm nghe lại.", 60000,
+      signal => speak(lastIrisSpeech, signal)
+    );
+    statusLine.textContent = "Sẵn sàng";
+  } catch (error) {
+    statusLine.textContent = error.message;
+  } finally {
+    replayButton.disabled = button.disabled = handsfreeButton.disabled = false;
+  }
+});
 
 async function runIrisStage(label, timeoutMessage, milliseconds, run, controller = new AbortController()) {
   statusLine.textContent = label;
@@ -101,6 +126,7 @@ async function finishRecording() {
     reply.textContent = answer;
     const spoken = [confirmationWarning.hidden ? "" : confirmationWarning.textContent, answer]
       .filter(Boolean).join(". ");
+    rememberIrisSpeech(confirmationWarning.hidden ? spoken : "");
     await runIrisStage(
       "Đang đọc câu trả lời", "Phát giọng nói quá lâu. Bạn có thể đọc câu trả lời bên dưới.", 60000,
       signal => speak(spoken, signal)
@@ -154,13 +180,18 @@ async function askIris(message, signal) {
 }
 
 async function speak(text, signal) {
-  if (!("speechSynthesis" in window)) return;
-  const response = await fetch("/api/iris/speech", {
-    method: "POST",
-    headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({text, corrected: correctedSpeech}), signal
-  });
-  const {segments} = await response.json();
+  if (!window.speechSynthesis) throw new Error("Trình duyệt này không hỗ trợ phát giọng nói.");
+  let segments = cachedIrisSpeech?.text === text ? cachedIrisSpeech.segments : null;
+  if (!segments) {
+    const response = await fetch("/api/iris/speech", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({text, corrected: correctedSpeech}), signal
+    });
+    if (!response.ok) throw new Error("Chưa chuẩn bị được giọng đọc. Bạn có thể bấm nghe lại.");
+    ({segments} = await response.json());
+    cachedIrisSpeech = {text, segments};
+  }
   const voices = speechSynthesis.getVoices();
   speechSynthesis.cancel();
   for (const segment of segments) {
@@ -170,7 +201,7 @@ async function speak(text, signal) {
 
 function playIrisSegment(segment, voices, signal) {
   signal.throwIfAborted();
-  return new Promise(resolve => {
+  return new Promise((resolve, reject) => {
     const utterance = new SpeechSynthesisUtterance(segment.text);
     utterance.lang = segment.lang;
     utterance.voice = voices.find(voice =>
@@ -183,7 +214,18 @@ function playIrisSegment(segment, voices, signal) {
       speechSynthesis.cancel();
       finish();
     }
-    utterance.onend = utterance.onerror = finish;
+    utterance.onend = finish;
+    utterance.onerror = event => {
+      signal.removeEventListener("abort", cancel);
+      if (signal.aborted) return resolve();
+      const messages = {
+        "not-allowed": "Trình duyệt chặn tự phát giọng. Bạn có thể bấm nghe lại.",
+        "language-unavailable": "Thiết bị thiếu giọng đọc cho ngôn ngữ này.",
+        "voice-unavailable": "Thiết bị chưa có giọng đọc dùng được.",
+        "audio-hardware": "Thiết bị chưa phát được âm thanh. Hãy kiểm tra loa hoặc tai nghe."
+      };
+      reject(new Error(messages[event.error] || "Không phát được giọng. Bạn có thể bấm nghe lại."));
+    };
     signal.addEventListener("abort", cancel, {once: true});
     speechSynthesis.speak(utterance);
   });

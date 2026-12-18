@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 _ENGLISH_TERMS = (
+    "iris write permission test",
     "sprint planning",
     "daily stand-up",
     "google calendar",

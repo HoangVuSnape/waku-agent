@@ -182,8 +182,10 @@ async function askHandsfreeIris(message, signal) {
   if (!answer) throw new Error("Waku trả lời rỗng");
   if (signal.aborted) return;
   handsfreeReply.textContent = answer;
-  return [confirmationWarning.hidden ? "" : confirmationWarning.textContent, answer]
+  const spoken = [confirmationWarning.hidden ? "" : confirmationWarning.textContent, answer]
     .filter(Boolean).join(". ");
+  rememberIrisSpeech(confirmationWarning.hidden ? spoken : "");
+  return spoken;
 }
 
 function armIrisFollowup() {
@@ -198,14 +200,16 @@ function armIrisFollowup() {
 }
 
 async function speakHandsfree(text, signal) {
-  if (!window.speechSynthesis) return Promise.resolve();
+  if (!window.speechSynthesis) throw new Error("Trình duyệt này không hỗ trợ phát giọng nói.");
   const response = await fetch("/api/iris/speech", {
     method: "POST",
     headers: {"Content-Type": "application/json"},
     body: JSON.stringify({text, corrected: handsfreeCorrectedSpeech}), signal
   });
+  if (!response.ok) throw new Error("Chưa chuẩn bị được giọng đọc. Bạn có thể bấm nghe lại.");
   const {segments} = await response.json();
   if (signal.aborted) return;
+  cachedIrisSpeech = {text, segments};
   const voices = speechSynthesis.getVoices();
   speechSynthesis.cancel();
   irisSpeaking = true;

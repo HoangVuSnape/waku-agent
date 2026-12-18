@@ -18,6 +18,10 @@ async function main() {
   let timerId = 0;
   let pending;
   let stallTranscription = true;
+  let completeTurn = false;
+  let speechRequests = 0;
+  let blockedPlayback = true;
+  const spokenLanguages = [];
   const sandbox = vm.createContext({
     AbortController, Blob, URLSearchParams, TextDecoder,
     location: {search: ""},
@@ -33,10 +37,34 @@ async function main() {
       return elements.get(id);
     }},
     AudioContext: function() { return audio; },
+    SpeechSynthesisUtterance: function(text) { this.text = text; },
+    speechSynthesis: {
+      getVoices: () => [],
+      cancel() {},
+      speak(utterance) {
+        spokenLanguages.push(utterance.lang);
+        if (blockedPlayback) utterance.onerror({error: "not-allowed"});
+        else utterance.onend();
+      }
+    },
     fetch(path, options) {
       if (path === "/api/iris/cancel") return Promise.resolve({});
       if (path === "/api/voice" && !stallTranscription) {
         return Promise.resolve({ok: true, json: async () => ({text: "Lịch hôm nay"})});
+      }
+      if (path === "/api/iris/stream" && completeTurn) {
+        const stream = ['data: {"kind":"done","reply":"Lịch sprint planning"}\n\n'];
+        return Promise.resolve({ok: true, body: {getReader: () => ({
+          read: async () => stream.length
+            ? {value: Buffer.from(stream.shift()), done: false}
+            : {done: true}
+        })}});
+      }
+      if (path === "/api/iris/speech" && completeTurn) {
+        speechRequests++;
+        return Promise.resolve({ok: true, json: async () => ({segments: [
+          {text: "Lịch ", lang: "vi-VN"}, {text: "sprint planning", lang: "en-US"}
+        ]})});
       }
       pending = {path, signal: options.signal};
       return new Promise(() => {});
@@ -48,6 +76,7 @@ async function main() {
     vm.runInContext(fs.readFileSync(path, "utf8"), sandbox);
   }
   const talk = elements.get("talk");
+  sandbox.window.speechSynthesis = sandbox.speechSynthesis;
   const handsfree = elements.get("handsfree");
   const status = elements.get("status");
   await handsfree.click();
@@ -87,6 +116,18 @@ async function main() {
   assert.equal(pending.signal.aborted, true);
   assert.match(status.textContent, /Nhận dạng giọng nói quá lâu/);
   assert.match(handsfree.textContent, /Bật nghe/);
+  stallTranscription = false;
+  completeTurn = true;
+  await talk.click();
+  await talk.click();
+  assert.match(status.textContent, /Trình duyệt chặn tự phát giọng/);
+  assert.equal(elements.get("reply").textContent, "Lịch sprint planning");
+  assert.equal(elements.get("replay").hidden, false);
+  blockedPlayback = false;
+  await elements.get("replay").click();
+  assert.equal(status.textContent, "Sẵn sàng");
+  assert.deepEqual(spokenLanguages, ["vi-VN", "vi-VN", "en-US"]);
+  assert.equal(speechRequests, 1);
 }
 
 main().catch(error => { console.error(error); process.exitCode = 1; });

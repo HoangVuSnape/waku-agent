@@ -133,3 +133,11 @@ def test_unknown_words_stay_in_the_vietnamese_segment():
 
 def test_empty_reply_has_no_speech_segments():
     assert speech_segments("") == []
+
+
+def test_calendar_trial_event_name_uses_an_english_voice_inside_vietnamese():
+    assert speech_segments("Lịch Iris write permission test lúc 10 giờ.") == [
+        {"text": "Lịch ", "lang": "vi-VN"},
+        {"text": "Iris write permission test", "lang": "en-US"},
+        {"text": " lúc 10 giờ.", "lang": "vi-VN"},
+    ]

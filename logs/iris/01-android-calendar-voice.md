@@ -47,3 +47,21 @@ Ticket: [01 — Android calendar voice round trip](../../.scratch/iris/issues/01
 - A phone-page screenshot showed the push-to-talk button processing while the hands-free listener displayed its idle status. Both modes used the same status line. Pressing the talk button now pauses hands-free listening and gives the manual turn control of the status line.
 - The page displays recognition, Waku response and playback as separate stages. The client stops waiting after 30 seconds for recognition or 60 seconds for the Waku reply and makes the retry button available. A timed-out request is never submitted again automatically.
 - Offline phone UI eval reproduced the status conflict before the fix, then verified stage labels, abort signals and retry controls with simulated timeouts. Focused Iris voice and speech evals: 38 passed.
+
+## Real Calendar question through the Iris routes
+
+- On 2026-12-18 Asia/Saigon, sent a short synthesized English WAV through the same authenticated HTTPS `POST /api/voice` used by the phone. First attempt took 2.67 seconds and recognized “write” as “Wright.” Second attempt took 3.0 seconds and correctly returned “What time is the test event on my calendar on December 19th?” This exercised Linux Whisper and the phone ingress with a synthetic sample. The Android microphone still needs direct verification.
+- Independently verified the approved test event starts at 10:00 Asia/Ho_Chi_Minh on 2026-12-19 in real Google Calendar. Sent only the second transcript to `POST /api/iris/stream`. It returned HTTP 200 without a terminal event or answer. The selected provider is Anthropic, with no model API key configured on Linux. Dashboard history for `iris` had zero messages before and after the probe, and the conversation list did not contain Iris.
+- Dashboard answered on Linux loopback port 7777. A temporary SSH tunnel to Windows loopback port 17777 also returned 200. The phone HTTPS port remains 8443.
+
+## Calendar retest with the Windows model configuration
+
+- Copied the selected model settings and the active provider key from the Windows project config to the Linux Waku home config with mode 600. Restarted the trial dashboard to load them and confirmed it selected the same OpenAI-compatible provider. The other environment settings and runtime data were not transferred.
+- Submitted a synthesized read-only Calendar question through authenticated phone HTTPS. Linux Whisper returned the correct transcript in 10.56 seconds after the restart. The Waku stream finished in 22.77 seconds with the correct test event and start time, 10:00 on 2026-12-19 (+07).
+- The dashboard conversation list showed the Iris thread. Its history showed the matching transcript and assistant reply with a successful `list_events` tool receipt. The dashboard selection ID differed before and after the first turn after startup, so the selected-dashboard-conversation acceptance remains open. Android microphone and speaker playback were not part of this probe.
+
+## Hearing an Iris reply
+
+- The phone page now keeps the reply visible when playback fails and offers a replay button for ordinary replies. Playback reports when the browser blocks it or cannot find a usable voice. Replay uses the already prepared speech when available.
+- The calendar test event name is sent to the English voice when it appears inside a Vietnamese reply. This changes speech output only. In the user's spoken question, Whisper misheard the English event name, which remains a separate recognition issue.
+- The offline phone UI eval simulates automatic playback being blocked, then checks that replay succeeds and plays the Vietnamese and English segments in order. Actual speaker output still requires a device listening check.
