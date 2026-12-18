@@ -16,7 +16,7 @@ Ticket: [08 — Create a calendar event after confirmation](../../.scratch/iris/
 - Before the user approved a test event, no live Google write was run. Android device is not attached.
 - 2026-12-18 20:35 Asia/Saigon — `uv run pytest evals/deterministic/test_voice_actions.py evals/deterministic/test_iris_voice.py evals/deterministic/test_iris_speech.py evals/deterministic/test_iris_gateway_config.py evals/deterministic/test_google_calendar.py evals/deterministic/test_gcal_oauth.py evals/deterministic/test_dashboard_routes.py evals/deterministic/test_connect_command.py evals/deterministic/test_calendar_event_actions.py -q` — pass, 101 passed. `uv run ruff check` on the affected Waku and eval modules — pass. `.agents/Validate.ps1` — pass, 38 skills/engine links/memory validated. The live-calendar and Android acceptance criteria remain open.
 
-## 2026-12-19 — user-approved Google write test
+## 2026-12-18 — user-approved Google write test
 
 - The user completed the separate `/connect google-write` consent using the existing `.waku/credentials.json` OAuth client. Waku saved `.waku/google-write-token.json`; the previous read token remained in place.
 - Transferred only `google-write-token.json` to Linux `~/.waku/` over SFTP using the already trusted SSH host key. Local and remote SHA-256 matched; remote permissions are `600`.
