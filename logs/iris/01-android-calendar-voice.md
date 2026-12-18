@@ -26,3 +26,12 @@ Ticket: [01 — Android calendar voice round trip](../../.scratch/iris/issues/01
 ## 2026-12-18 20:35 Asia/Saigon
 
 - Environment preflight from the current Windows workspace — blocked: WSL Ubuntu is available, but `credentials.json` is absent from the default Waku credential locations checked (current `WAKU_HOME` is unset; the default WSL home has no file). Docker and Android Debug Bridge are not installed or available on PATH. No credential contents or runtime data were read. This workspace cannot perform the live Calendar or Android acceptance.
+
+## 2026-12-18 — Linux continuation
+
+- Corrected the earlier preflight: the user's Windows Waku home is the repository `.waku/`, and SSH settings are in the project `.env`. The earlier check only covered default locations. After separate explicit approval, copied `.waku/credentials.json` and `.waku/token.json` to the Linux `~/.waku/`; both file checksums matched and permissions are `600`. No other runtime data was copied.
+- Updated Linux checkout to `codex/iris-milestone-one` at `ab99c26`; installed the existing `gcal`, `voice` and `dev` extras with the lockfile unchanged.
+- Remote focused Iris/calendar/OAuth/dashboard/voice eval set — pass: 108 passed. `ruff check waku evals scripts hosted` — pass.
+- Read-only live Google Calendar probe on Linux — pass using the legacy `token.json` read fallback. Aggregate only: 4 events in the queried 10-day window, 1 today and 3 in the next seven days. Event titles and times were omitted; nothing was created, edited or deleted.
+- Linux has no copied LLM API key or separate Google write token. No LLM turn, write-consent flow, or Calendar mutation was attempted. Android is not connected.
+- Still open: identify the known trip event by date/time without changing it; run the authenticated Caddy phone route on Linux; verify dashboard/Iris session and shared-memory behavior; measure Linux voice latency, RAM and swap; complete Android audio/wake/follow-up acceptance.
