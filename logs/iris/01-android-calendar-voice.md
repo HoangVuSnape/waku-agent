@@ -65,3 +65,28 @@ Ticket: [01 — Android calendar voice round trip](../../.scratch/iris/issues/01
 - The phone page now keeps the reply visible when playback fails and offers a replay button for ordinary replies. Playback reports when the browser blocks it or cannot find a usable voice. Replay uses the already prepared speech when available.
 - The calendar test event name is sent to the English voice when it appears inside a Vietnamese reply. This changes speech output only. In the user's spoken question, Whisper misheard the English event name, which remains a separate recognition issue.
 - The offline phone UI eval simulates automatic playback being blocked, then checks that replay succeeds and plays the Vietnamese and English segments in order. Actual speaker output still requires a device listening check.
+- The user subsequently confirmed hearing Iris speak and reported that Iris inferred the correct answer. This confirms audible playback on their test page. Device model, Android Wi-Fi acceptance and pronunciation scores were not recorded for that turn.
+
+## Tailscale Serve preparation
+
+- The user chose to join Vivo with a second Gmail account as a tailnet Member and requested access to Iris from mobile data.
+- Prepared a separate Caddy proxy on Linux loopback port 17878 for Serve. The existing trial login is required. Authenticated Iris and its JavaScript returned 200. Dashboard, admin, session and data paths and the tested encoded path variants returned 404. Unauthenticated Iris returned 401.
+- The Linux Serve command reported that Serve was not enabled on the tailnet and displayed its admin authorization link. No Serve listener was created. Activation and end-to-end testing over mobile data remain open.
+- After the user enabled HTTPS, started persistent Tailscale Serve on Linux for the Iris-only loopback proxy. Adjusted the proxy to accept the HTTPS hostname passed by Serve while binding only to loopback, then verified the actual Serve endpoint using the public trust store. Iris and its JavaScript returned 200 with the trial login and unauthenticated Iris returned 401. Root, admin, session/data and tested encoded paths returned 404. Serve reports tailnet-only access and no Funnel. Vivo member access and microphone/playback over mobile data remain open.
+- Vivo reached Iris and submitted a spoken Calendar question. The response failed with a model gateway 404. Linux reproduced the inactive credential error with `gpt-5.5`, verified ordinary completions and tool calls on the configured `dev_free` model, and selected it temporarily on the Linux dashboard. A fresh read-only question sent through Serve returned the correct count for an independently verified Google Calendar day. Dashboard history retained the transcript and reply with `list_events` marked successful. Playback on Vivo after the model change still needs confirmation.
+- Windows SSH connectivity check: the Linux Wi-Fi address returned a valid SSH banner on port 22. The Tailscale address timed out while the Windows Tailscale client reported Stopped.
+
+## Phone latency baseline
+
+- Warm speech recognition for a 4.26-second synthetic sample took 2.9–3.2 seconds over either Windows-to-Linux route. The first measured request via Serve took 8.16 seconds. A verified Calendar turn took 11.13 seconds with two model rounds and roughly 0.70 seconds from model tool request to Calendar result. Faster replies without a Calendar tool call are excluded from the Calendar baseline.
+- Three independent Google reads took 0.54–1.59 seconds. Speech preparation took 0.11–0.14 seconds, excluding playback on the device. Vivo ping reported direct paths in three probes at 148–403 ms. A Singapore relay was listed as preferred but not observed in these probes.
+- Reducing the audio fixture to 16 kHz reduced its payload from 409 kB to 136 kB with the same transcript in this sample. Beam 1 saved 0.12 seconds at the median on this sample and changed its transcript on every repeat. No production settings changed during the performance probes.
+- The next measurements and experiment order are in the [Iris latency plan](../../.scratch/iris/performance.md). Cellular first-audio latency remains an Android device check.
+- Two further fresh Calendar tests took 28.14 s and 5.06 s, both with a successful tool call. The slow test trace showed Calendar call time of 643 ms and the final loop model response at 17.72 s. A memory consolidation model call then finished at 26.78 s, followed by receipt and turn completion at 27.95 s. The browser currently waits for the terminal event before initiating playback, so post-answer bookkeeping delays audible output.
+
+## Iris day summaries and early playback
+
+- The Iris web client can start speech from the persisted voice_reply event. The worker retains the agent lock through consolidation and receipt recording. A follow-up can still wait for that lock.
+- Focused pytest (Iris and turn receipts) passed 61 on Windows, 57 with 4 skipped on Linux. Ruff passed for the changed Python files. The browser harness rejects waiting for another stream read after the answer.
+- Three read-only requests over Serve for today's schedule returned voice_reply at 2.360, 0.765 and 0.766 s. All three stored Google rows and included the known test event in the answer. Each had zero loop iterations. A specific-date control used two iterations and returned voice_reply at 5.469 s.
+- The synthetic recognition sample took 6.047 s cold and 3.046 s warm at 48 kHz. Two 16 kHz runs took 2.891 and 2.875 s. Production audio remains unchanged pending bilingual checks. Device send-to-speech onset still needs Wi-Fi and cellular tests.

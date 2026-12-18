@@ -53,11 +53,11 @@ async function main() {
         return Promise.resolve({ok: true, json: async () => ({text: "Lịch hôm nay"})});
       }
       if (path === "/api/iris/stream" && completeTurn) {
-        const stream = ['data: {"kind":"done","reply":"Lịch sprint planning"}\n\n'];
+        const stream = ['data: {"kind":"voice_reply","reply":"Lịch sprint planning"}\n\n'];
         return Promise.resolve({ok: true, body: {getReader: () => ({
-          read: async () => stream.length
+          cancel: async () => {}, read: async () => stream.length
             ? {value: Buffer.from(stream.shift()), done: false}
-            : {done: true}
+            : assert.fail("must speak before consolidation")
         })}});
       }
       if (path === "/api/iris/speech" && completeTurn) {

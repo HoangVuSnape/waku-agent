@@ -83,6 +83,7 @@ async function processHandsfreePhrase(frames, rate) {
   const controller = new AbortController();
   handsfreeAbortController = controller;
   try {
+    window.performance?.mark("iris:send");
     const transcription = await runIrisStage(
       "Đang nhận dạng giọng nói", "Nhận dạng giọng nói quá lâu. Bạn có thể thử lại.", 30000,
       () => fetch("/api/voice", {
@@ -152,34 +153,7 @@ function playHandsfreeReply(text, controller) {
 }
 
 async function askHandsfreeIris(message, signal) {
-  const response = await fetch("/api/iris/stream", {
-    method: "POST",
-    headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({message}), signal
-  });
-  if (!response.ok || !response.body) throw new Error("Waku chưa trả lời được");
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "", answer = "";
-  while (true) {
-    const {value, done} = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, {stream: true});
-    const events = buffer.split("\n\n");
-    buffer = events.pop();
-    for (const event of events) {
-      const line = event.split("\n").find(row => row.startsWith("data: "));
-      if (!line) continue;
-      const data = JSON.parse(line.slice(6));
-      if (data.kind === "done") {
-        if (signal.aborted) return;
-        if (data.error) throw new Error(data.error);
-        answer = data.reply || "";
-        showConfirmationWarning(data.confirmation);
-      }
-    }
-  }
-  if (!answer) throw new Error("Waku trả lời rỗng");
+  const answer = await askIris(message, signal);
   if (signal.aborted) return;
   handsfreeReply.textContent = answer;
   const spoken = [confirmationWarning.hidden ? "" : confirmationWarning.textContent, answer]
@@ -200,6 +174,7 @@ function armIrisFollowup() {
 }
 
 async function speakHandsfree(text, signal) {
+  window.performance?.mark("iris:tts_request");
   if (!window.speechSynthesis) throw new Error("Trình duyệt này không hỗ trợ phát giọng nói.");
   const response = await fetch("/api/iris/speech", {
     method: "POST",
@@ -210,6 +185,7 @@ async function speakHandsfree(text, signal) {
   const {segments} = await response.json();
   if (signal.aborted) return;
   cachedIrisSpeech = {text, segments};
+  window.performance?.mark("iris:tts_ready");
   const voices = speechSynthesis.getVoices();
   speechSynthesis.cancel();
   irisSpeaking = true;

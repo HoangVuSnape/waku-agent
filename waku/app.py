@@ -100,7 +100,12 @@ class Waku:
             # graph decides quick vs full, and any failure anywhere falls open
             # to the plain loop below (same fail-open rule as the retrieval gate).
             result = None
-            if self.settings.graph_workflows:
+            iris = source == "voice" and self.session.session_id == "iris"
+            if iris:
+                from waku.gateway.iris_calendar import day_summary
+
+                result = day_summary(user_message, self.tools, notify)
+            if result is None and self.settings.graph_workflows:
                 try:
                     result = self._respond_via_graph(user_message, notify, stream)
                 except Exception as exc:
@@ -155,15 +160,23 @@ class Waku:
             row_id = self.session.add_exchange(user_message, result.reply,
                                                tool_calls=result.tool_calls,
                                                source=source, meta=meta)
+            # Iris can speak the persisted reply while the worker retains the turn lock.
+            if iris and observer:
+                observer("voice_reply", {"reply": result.reply})
             if self.memory is not None:
                 # Spec 009 B: a turn that saved a report keeps at most two
                 # facts, about the person; the findings stay in the report.
                 # A turn that answered from memory does not keep that memory
                 # again (2026-10-05: a recall turn re-saved five findings).
-                self.memory.maybe_consolidate(
-                    notify=notify, report=kept_report if report is not None else "",
-                    recalled=self._recalled(result))
-                self.memory.export_markdown()   # keep MEMORY.md in sync
+                try:
+                    self.memory.maybe_consolidate(
+                        notify=notify, report=kept_report if report is not None else "",
+                        recalled=self._recalled(result))
+                    self.memory.export_markdown()
+                except Exception as exc:
+                    if not iris:
+                        raise
+                    log.error("Iris post-turn memory failed (%s)", type(exc).__name__)
 
             # Spec 011: the receipt, once consolidation has kept what it keeps.
             # It goes on the result (the `done` payload), into the stored

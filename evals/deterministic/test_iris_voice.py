@@ -146,7 +146,7 @@ def test_dashboard_history_finds_a_success_and_safe_voice_failure_by_session(tmp
     monkeypatch.setattr(dashboard, "get_agent", lambda: app)
     events = []
     try:
-        dashboard.chat_stream("Hôm nay anh có lịch gì?", lambda kind, event: events.append((kind, event)),
+        dashboard.chat_stream("Sáng nay anh có cuộc họp nào?", lambda kind, event: events.append((kind, event)),
                               session_id="iris", source="voice")
         dashboard.record_iris_failure("Hỏi lại về buổi chiều", "response",
                                        RuntimeError("private token detail"))
@@ -232,7 +232,9 @@ def test_handsfree_discards_stale_audio_on_network_change():
     assert "handsfreeFollowupUntil" not in discard
     assert "irisFollowupUntil = 0;" in discard
     assert 'body: encodeHandsfreeWav(frames, rate), signal: controller.signal' in source
-    assert 'body: JSON.stringify({message}), signal' in source
+    assert "await askIris(message, signal)" in source
+    shared = (Path(__file__).resolve().parents[2] / "waku/ops/static/iris.js").read_text(encoding="utf-8")
+    assert 'body: JSON.stringify({message}), signal' in shared
     assert "if (signal.aborted) return;" in source
 
 

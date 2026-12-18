@@ -110,6 +110,7 @@ async function finishRecording() {
   button.setAttribute("aria-pressed", "false");
   let retry = false;
   try {
+    window.performance?.mark("iris:send");
     const result = await runIrisStage(
       "Đang nhận dạng giọng nói", "Nhận dạng giọng nói quá lâu. Bạn có thể thử lại.", 30000,
       signal => fetch("/api/voice", {
@@ -148,6 +149,7 @@ async function finishRecording() {
 }
 
 async function askIris(message, signal) {
+  window.performance?.mark("iris:ask");
   const response = await fetch("/api/iris/stream", {
     method: "POST",
     headers: {"Content-Type": "application/json"},
@@ -167,11 +169,15 @@ async function askIris(message, signal) {
       const line = event.split("\n").find(row => row.startsWith("data: "));
       if (!line) continue;
       const data = JSON.parse(line.slice(6));
-      if (data.kind === "done") {
+      if (data.kind === "voice_reply" || data.kind === "done") {
         signal.throwIfAborted();
         if (data.error) throw new Error(data.error);
         answer = data.reply || "";
         showConfirmationWarning(data.confirmation);
+        if (data.kind === "voice_reply" && answer) {
+          reader.cancel().catch(() => {});
+          return answer;
+        }
       }
     }
   }
@@ -180,6 +186,7 @@ async function askIris(message, signal) {
 }
 
 async function speak(text, signal) {
+  window.performance?.mark("iris:tts_request");
   if (!window.speechSynthesis) throw new Error("Trình duyệt này không hỗ trợ phát giọng nói.");
   let segments = cachedIrisSpeech?.text === text ? cachedIrisSpeech.segments : null;
   if (!segments) {
@@ -192,6 +199,7 @@ async function speak(text, signal) {
     ({segments} = await response.json());
     cachedIrisSpeech = {text, segments};
   }
+  window.performance?.mark("iris:tts_ready");
   const voices = speechSynthesis.getVoices();
   speechSynthesis.cancel();
   for (const segment of segments) {
@@ -214,6 +222,7 @@ function playIrisSegment(segment, voices, signal) {
       speechSynthesis.cancel();
       finish();
     }
+    utterance.onstart = () => window.performance?.mark("iris:segment_start");
     utterance.onend = finish;
     utterance.onerror = event => {
       signal.removeEventListener("abort", cancel);

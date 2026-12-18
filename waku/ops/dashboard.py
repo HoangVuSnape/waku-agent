@@ -107,6 +107,9 @@ def chat_stream(message: str, emit, *, session_id: str | None = None,
     events: list[dict] = []
 
     def observer(kind, ev):
+        if kind == "voice_reply" and _pending_voice_action:
+            ev = {**ev, "confirmation": {key: _pending_voice_action[key]
+                                         for key in ("action", "warning")}}
         if kind in ("gate", "consolidation", "route", "triage", "slot", "report"):
             events.append({"kind": kind, **ev})
         emit(kind, ev)
