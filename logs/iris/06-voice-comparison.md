@@ -25,3 +25,9 @@ Ticket: [06 — Choose a voice on the Android speaker](../../.scratch/iris/issue
 - [x] Nano at 24 kHz loaded in 2.961 s. Its greeting took 1.388 s after the request. For ten subsequent requests the median time to 20 ms of PCM was 1.488 s. Generating 27.70 s of speech took 15.53 s, a real-time factor of 0.561. Peak RSS was 464.9 MiB and idle RSS after unload was 58.5 MiB. System swap used changed from 935 to 942 MiB.
 - [x] Q8 at 48 kHz took 33.294 s for the same ten prompts and had a median onset of 1.389 s. Nano delivered almost all the audio together. Both test servers stopped. No runtime default changed.
 - [ ] Compare the two voices by ear on Vivo and time actual playback under concurrent load.
+
+## Whisper Base + Nano Linux replay
+
+- [x] Ten numbered dev clips for each of auto and vi with fixed replies. After the first clip, median ASR plus first 20 ms of PCM was 3.738 s and 2.634 s respectively. The slowest case was 8.127 s and 7.388 s. The separate model loads took 3.434 and 6.344 s for Nano plus 4.277 and 5.119 s for Whisper. The two wake transcripts were wrong in both modes.
+- [x] System CPU averaged 59.7% and 62.9% serial, 87.3% and 95.2% during four overlapping clips per mode. Peak sampled combined RSS was 939 MiB. Minimum available memory was 1368 MiB. System swap usage grew from 942 to 1283 MiB. No swap-out was observed in the short overlap phases. Both trial servers exited.
+- [ ] Time the actual phone from end of speech through routing and speaker onset. These fixed-response probes bypass the agent, tools and phone. They cannot verify correct replies or sustained load.

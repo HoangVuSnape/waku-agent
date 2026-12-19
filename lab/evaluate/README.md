@@ -59,3 +59,15 @@ RAYON_NUM_THREADS=2 OMP_NUM_THREADS=2 nice -n 10 python3 measure.py private/vien
 
 The lab measures time to 20 ms of PCM over loopback and process RSS. Device playback requires a separate listening test. Keep models and generated speech in private.
 For Nano, run `./vieneu download --model nano` in the release directory. Repeat the measurement with a fresh output folder and append `--model nano`. Use identical prompts. The script reads 960 bytes at 24 kHz for Nano and 1920 bytes at 48 kHz for Q8 to measure the same 20 ms of PCM.
+
+## Whisper and Nano on one Linux host
+
+Use a private folder containing the numbered WAV clips from the batch step, a cached faster-whisper base model and the Nano release above. From lab/evaluate/tts with the Python voice environment active, run the following command. Repeat with --vi and a different output folder to force Vietnamese.
+
+```sh
+RAYON_NUM_THREADS=2 OMP_NUM_THREADS=2 nice -n 10 python paired.py private/vieneu-linux-x86_64 ../voice/private/my-clips private/paired-auto
+```
+
+Serial mode transcribes each file before requesting fixed synthetic text for its ID. Add asr and tts from timing.jsonl for the time to the first 20 ms of server PCM. The elapsed field includes the entire response. No agent, calendar, network to the phone or speaker is measured. Overlap runs independent work to measure contention and cannot represent an answer to an unfinished question.
+
+The monitor samples system CPU and available memory at about 250 ms intervals, starting after Nano is ready. Combined RSS sums both process readings and may double count shared pages. Swap counters are system-wide pages. Keep the logs, transcripts and generated clips in the ignored private folder.
