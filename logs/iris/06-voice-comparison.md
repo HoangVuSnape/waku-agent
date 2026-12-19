@@ -18,3 +18,10 @@ Ticket: [06 — Choose a voice on the Android speaker](../../.scratch/iris/issue
 - [x] Tested v0.2.1 on Linux i5-6200U with the Trúc Ly preset and Candle Q8. Release archive SHA-256 matched the GitHub asset digest. No cloning or production changes.
 - [x] Rendered a greeting and ten mixed-language prompts. Verified 11 non-silent mono WAV files at 48 kHz. Model load 811 ms, health 864 ms, first greeting audio 2.108 s after request. Warm median to 20 ms PCM 1.389 s. Ten warm prompts produced 24.64 s of speech in 33.294 s. Peak RSS 519.1 MiB, idle after unload 27.4 MiB. System swap used moved from 932 to 935 MiB. The server stopped after the trial.
 - [ ] Listen for names, acronym pronunciation and transitions on Vivo. This test measured loopback HTTP only. Compare with browser speech and concurrent recognition before any rollout.
+
+## Nano vs Q8 on the same CPU
+
+- [x] VieNeu Rust 0.2.1 on Linux i5-6200U, same Trúc Ly preset name, greeting and ten identical prompts. Compared the previous Q8 trial with one Nano run using the same loopback endpoint and thread environment. Verified 22 non-silent files, matched text and native sample rates.
+- [x] Nano at 24 kHz loaded in 2.961 s. Its greeting took 1.388 s after the request. For ten subsequent requests the median time to 20 ms of PCM was 1.488 s. Generating 27.70 s of speech took 15.53 s, a real-time factor of 0.561. Peak RSS was 464.9 MiB and idle RSS after unload was 58.5 MiB. System swap used changed from 935 to 942 MiB.
+- [x] Q8 at 48 kHz took 33.294 s for the same ten prompts and had a median onset of 1.389 s. Nano delivered almost all the audio together. Both test servers stopped. No runtime default changed.
+- [ ] Compare the two voices by ear on Vivo and time actual playback under concurrent load.

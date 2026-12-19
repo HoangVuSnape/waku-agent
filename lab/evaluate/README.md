@@ -58,3 +58,4 @@ RAYON_NUM_THREADS=2 OMP_NUM_THREADS=2 nice -n 10 python3 measure.py private/vien
 ```
 
 The lab measures time to 20 ms of PCM over loopback and process RSS. Device playback requires a separate listening test. Keep models and generated speech in private.
+For Nano, run `./vieneu download --model nano` in the release directory. Repeat the measurement with a fresh output folder and append `--model nano`. Use identical prompts. The script reads 960 bytes at 24 kHz for Nano and 1920 bytes at 48 kHz for Q8 to measure the same 20 ms of PCM.
