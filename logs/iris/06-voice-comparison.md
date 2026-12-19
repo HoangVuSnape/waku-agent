@@ -12,3 +12,9 @@ Ticket: [06 — Choose a voice on the Android speaker](../../.scratch/iris/issue
 - No Android device is available in this environment for matched-volume playback or listener review. No latency, RAM, or swap measurements were collected for candidate engines.
 - The ten-prompt test and speech-only pronunciation controls are ready from ticket 05; they are not evidence that either candidate voice passed listening review.
 - Result: acceptance remains open. Keep this ticket in `Draft` until the clean voice sample is supplied and ticket 05's Android listening work is available. Next: identify a Vietnamese-capable female voice on Android, render both candidate voices for all ten prompts on the same speaker, log per-word and transition scores plus latency/resource measurements, then ask the user to review independently.
+
+## VieNeu Rust CPU trial
+
+- [x] Tested v0.2.1 on Linux i5-6200U with the Trúc Ly preset and Candle Q8. Release archive SHA-256 matched the GitHub asset digest. No cloning or production changes.
+- [x] Rendered a greeting and ten mixed-language prompts. Verified 11 non-silent mono WAV files at 48 kHz. Model load 811 ms, health 864 ms, first greeting audio 2.108 s after request. Warm median to 20 ms PCM 1.389 s. Ten warm prompts produced 24.64 s of speech in 33.294 s. Peak RSS 519.1 MiB, idle after unload 27.4 MiB. System swap used moved from 932 to 935 MiB. The server stopped after the trial.
+- [ ] Listen for names, acronym pronunciation and transitions on Vivo. This test measured loopback HTTP only. Compare with browser speech and concurrent recognition before any rollout.

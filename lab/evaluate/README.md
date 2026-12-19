@@ -48,3 +48,13 @@ Place one or more original recordings in lab/evaluate/voice/private/inbox. Use 1
 ```
 
 Each run creates a fresh clips folder with q1.wav through q30.wav for the supplied batches and a CSV with offsets. A count other than ten blocks scoring. Check the boundaries even when counts match, especially if a speaker paused or repeated a sentence. Use --split-only for review. Default scoring excludes V25–V30.
+
+## Linux voice synthesis
+
+Use the Linux x86-64 [VieNeu Rust v0.2.1 release](https://github.com/vuisme/VieNeu-TTS-Rust/releases/tag/v0.2.1). Extract into lab/evaluate/tts/private and run ./vieneu download --model q8 from the extracted directory. Prepare private/prompts.txt with one UTF-8 line per utterance, greeting first. From lab/evaluate/tts, use an unused output directory and a free loopback port 18462.
+
+```sh
+RAYON_NUM_THREADS=2 OMP_NUM_THREADS=2 nice -n 10 python3 measure.py private/vieneu-linux-x86_64 private/prompts.txt private/trial1
+```
+
+The lab measures time to 20 ms of PCM over loopback and process RSS. Device playback requires a separate listening test. Keep models and generated speech in private.
