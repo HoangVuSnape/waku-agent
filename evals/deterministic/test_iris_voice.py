@@ -260,7 +260,7 @@ def test_handsfree_toggle_exposes_microphone_state_and_stops_the_track():
     assert 'handsfreeButton.setAttribute("aria-pressed", "true");' in source
     assert 'handsfreeButton.setAttribute("aria-pressed", "false");' in source
     assert 'handsfreeStream.getTracks().forEach(track => track.stop());' in source
-    assert 'handsfreeStatus.textContent = "Đang chờ Hey Iris";' in source
+    assert 'handsfreeStatus.textContent = `Đang chờ ${irisWakeName}`;' in source
 
 
 def test_handsfree_script_does_not_redeclare_the_push_to_talk_global():
@@ -597,3 +597,22 @@ def test_voice_delete_reads_back_red_warning_and_deletes_only_after_confirmation
     assert len(deleted) == 1
     assert deleted[0]["before"] == target
     assert dashboard._pending_voice_action is None
+
+
+def test_vietnamese_wake_preserves_the_question(monkeypatch):
+    monkeypatch.setenv("WAKU_WAKE_WORD", "An An ơi,An An oi")
+    for text in ("An An ơi!", "AN, AN ƠI", "An An oi"):
+        assert dashboard.iris_wake_result(text) == {"matched": True, "message": "", "stop": False}
+    assert dashboard.iris_wake_result("An An ơi, ngày mai có lịch gì?")["message"] == "ngày mai có lịch gì?"
+    for text in ("An An", "Anh An ơi", "Gọi An An ơi", "An An ơiabc", "Hey Iris"):
+        assert not dashboard.iris_wake_result(text)["matched"]
+
+
+def test_iris_wake_hint_only_while_waiting(monkeypatch):
+    monkeypatch.delenv("WAKU_WAKE_LANG", raising=False)
+    monkeypatch.delenv("WAKU_IRIS_WAKE_HINT", raising=False)
+    assert dashboard.iris_asr_options(True) == {}
+    monkeypatch.setenv("WAKU_WAKE_LANG", "vi")
+    monkeypatch.setenv("WAKU_IRIS_WAKE_HINT", "An An")
+    assert dashboard.iris_asr_options(True) == {"language": "vi", "hotwords": "An An"}
+    assert dashboard.iris_asr_options(False) == {"language": "vi"}

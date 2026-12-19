@@ -841,7 +841,16 @@ _whisper = None
 _whisper_lock = threading.Lock()
 
 
-def transcribe_audio(raw: bytes) -> dict:
+def iris_asr_options(standby: bool) -> dict:
+    options = {}
+    if language := os.getenv("WAKU_WAKE_LANG"):
+        options["language"] = language
+    if standby and (hint := os.getenv("WAKU_IRIS_WAKE_HINT")):
+        options["hotwords"] = hint
+    return options
+
+
+def transcribe_audio(raw: bytes, **options) -> dict:
     """Server-side speech-to-text for the dashboard mic button — the SAME local
     Whisper (`make voice` uses it), so voice works in the browser without any
     cloud. Needs the [voice] extra. Returns {text} or a friendly {error}."""
@@ -863,7 +872,7 @@ def transcribe_audio(raw: bytes) -> dict:
     with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
         tmp.write(raw)
     try:
-        segments, _ = _whisper.transcribe(tmp.name)
+        segments, _ = _whisper.transcribe(tmp.name, **options)
         return {"text": " ".join(s.text for s in segments).strip()}
     except Exception as exc:
         return {"error": f"transcription failed: {exc}"}
@@ -874,11 +883,16 @@ def transcribe_audio(raw: bytes) -> dict:
             pass
 
 
+def iris_wake_phrases():
+    configured = os.getenv("WAKU_WAKE_WORD", "Hey Iris,Hey Irys")
+    return [v.strip() for v in configured.split(",") if v.strip()]
+
+
 def iris_wake_result(text: str) -> dict:
     """Match an explicit Iris wake prefix without fuzzy ambient-speech hits."""
-    phrase = os.getenv("WAKU_WAKE_WORD", "hey iris,hey irys").strip()
-    heard = text.strip()
     import unicodedata
+
+    heard = unicodedata.normalize("NFC", text.strip())
 
     def words(value: str) -> list[str]:
         normalized = unicodedata.normalize("NFKD", value.casefold())
@@ -890,10 +904,9 @@ def iris_wake_result(text: str) -> dict:
                     "cam on", "cam on em", "thats all", "goodbye"}
     if normalized in stop_phrases:
         return {"matched": False, "message": "", "stop": True}
-    for variant in phrase.split(","):
-        tokens = words(variant)
-        if not tokens or heard_words[:len(tokens)] != tokens:
-            continue
+    for variant in iris_wake_phrases():
+        # Match explicit variants in Unicode. Keep the accent folding for stop phrases only.
+        tokens = unicodedata.normalize("NFC", variant).split()
         between_words = r"[\s,;:.!?—-]+".join(map(re.escape, tokens))
         prefix = re.compile(
             r"^\s*" + between_words + r"(?=$|[^\w])[\s,;:.!?—-]*",
@@ -1229,6 +1242,9 @@ class Handler(BaseHTTPRequestHandler):
             from waku.gateway import iris_nano
 
             page = (STATIC / "iris.html").read_bytes()
+            phrases = iris_wake_phrases()
+            if phrases:
+                page = page.replace(b"Hey Iris", html.escape(phrases[0]).encode())
             if iris_nano.enabled():
                 greeting = iris_nano.greeting(load_settings().home)
                 page = page.replace(b'data-nano="off"', b'data-nano="on"')
@@ -1427,8 +1443,10 @@ class Handler(BaseHTTPRequestHandler):
             started = time.monotonic()
             raw = self.rfile.read(length)
             received = time.monotonic()
-            result = transcribe_audio(raw)
-            if self.headers.get("X-Iris-Wake") == "1" and result.get("text"):
+            iris = self.headers.get("X-Iris-Wake") == "1"
+            standby = self.headers.get("X-Iris-Standby") == "1"
+            result = transcribe_audio(raw, **(iris_asr_options(standby) if iris else {}))
+            if iris and result.get("text"):
                 result["wake"] = iris_wake_result(result["text"])
                 print(f"Iris voice bytes={len(raw)} body_ms={int((received - started) * 1000)} "
                       f"asr_ms={int((time.monotonic() - received) * 1000)} "

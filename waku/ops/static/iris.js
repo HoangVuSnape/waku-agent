@@ -351,7 +351,7 @@ function greetIris(controller) {
 previewButton.hidden = !nanoEnabled;
 previewButton.addEventListener("click", async () => {
   if (button.disabled || handsfreeButton.disabled || stream || handsfreeStream) {
-    statusLine.textContent = "Hãy dừng thu âm hoặc tắt nghe Hey Iris trước khi nghe thử.";
+    statusLine.textContent = "Hãy dừng thu âm hoặc tắt nghe rảnh tay trước khi nghe thử.";
     return;
   }
   prepareNano();

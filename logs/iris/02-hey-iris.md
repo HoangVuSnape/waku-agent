@@ -19,3 +19,18 @@ Ticket: [02 — Call Iris without touching Android](../../.scratch/iris/issues/0
 ## Foreground greeting trial
 
 The browser requests wake matching with transcription and speaks the fixed greeting locally. The Node harness covers push-to-talk and hands-free playback without speech preparation. Three synthetic wake probes through Serve matched in 5.17, 2.73 and 2.58 seconds. These timings exclude device playback. Real Vivo wake acceptance remains open.
+
+## Vietnamese wake trial
+
+Linux accepts An An ơi, An An oi and the observed Whisper spelling Anh Anh ơi at the start of a transcript. This last variant can also trigger on actual speech addressed to someone else. Real Vivo acceptance is pending.
+
+Automatic language detection transcribed the short synthetic call as Japanese.
+With Vietnamese and a standby hint, Linux Nano to Whisper matched both synthetic
+calls and preserved the inline question about tomorrow. No activation on a
+standalone calendar question, a quoted name, Anh ơi or Hey Iris. Whisper still
+misheard lịch as lực in the standalone control and hallucinated text for Hey Iris.
+These probes stopped at wake recognition.
+
+Linux focused suite passed 95 checks and skipped the Node harness, which passed
+separately on Windows. Ruff passed. The Serve page returned the configured label
+and Chrome with a simulated mobile mic toggled listening on and off.

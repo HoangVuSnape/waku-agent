@@ -80,3 +80,18 @@ the complete clip. The original transcript stays unchanged. Browser voices
 remain the fallback for missing audio, a busy or unavailable local service,
 or messages longer than 500 characters. The source label shows which voice
 played. The first synthesis after idle can include a model reload.
+
+## Vietnamese wake phrase
+
+Set these variables in the dashboard process before startup for the Vivo trial.
+
+```sh
+export WAKU_WAKE_WORD="An An ơi,An An oi,Anh Anh ơi"
+export WAKU_WAKE_LANG=vi
+export WAKU_IRIS_WAKE_HINT="An An"
+```
+
+The first phrase labels the button. The other phrases are optional aliases.
+Remove the last alias if it wakes on conversations. The language applies to
+Iris recordings. Only standby audio gets the Whisper hint. Without these
+settings Iris keeps Hey Iris and Hey Irys with automatic language detection.

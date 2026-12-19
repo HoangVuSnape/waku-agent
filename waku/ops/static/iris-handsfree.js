@@ -1,4 +1,5 @@
 const handsfreeButton = document.getElementById("handsfree");
+const irisWakeName = handsfreeButton.dataset?.wake || "Hey Iris";
 const handsfreeStatus = document.getElementById("status");
 const handsfreeTranscript = document.getElementById("transcript");
 const handsfreeReply = document.getElementById("reply");
@@ -15,7 +16,7 @@ window.addEventListener("offline", () => {
   if (handsfreeStream) handsfreeStatus.textContent = "Mất mạng. Thử lại khi có kết nối.";
 });
 window.addEventListener("online", () => {
-  if (handsfreeStream) handsfreeStatus.textContent = "Đang chờ Hey Iris";
+  if (handsfreeStream) handsfreeStatus.textContent = `Đang chờ ${irisWakeName}`;
 });
 
 handsfreeButton.addEventListener("click", async () => {
@@ -40,8 +41,8 @@ handsfreeButton.addEventListener("click", async () => {
     input.connect(handsfreeProcessor);
     handsfreeProcessor.connect(handsfreeContext.destination);
     handsfreeButton.setAttribute("aria-pressed", "true");
-    handsfreeButton.textContent = "Tắt nghe Hey Iris";
-    handsfreeStatus.textContent = "Đang chờ Hey Iris";
+    handsfreeButton.textContent = `Tắt nghe ${irisWakeName}`;
+    handsfreeStatus.textContent = `Đang chờ ${irisWakeName}`;
   } catch (error) {
     stopHandsfree();
     handsfreeStatus.textContent = error.name === "NotAllowedError"
@@ -88,7 +89,10 @@ async function processHandsfreePhrase(frames, rate) {
     const transcription = await runIrisStage(
       "Đang nhận dạng giọng nói", "Nhận dạng giọng nói quá lâu. Bạn có thể thử lại.", 30000,
       () => fetch("/api/voice", {
-        method: "POST", headers: {"X-Iris-Wake": "1"},
+        method: "POST", headers: {
+          "X-Iris-Wake": "1",
+          "X-Iris-Standby": Date.now() < irisFollowupUntil ? "0" : "1"
+        },
         body: encodeHandsfreeWav(frames, rate), signal: controller.signal
       }).then(response => response.json()), controller
     );
@@ -97,7 +101,7 @@ async function processHandsfreePhrase(frames, rate) {
     if (!transcription.text) return;
 
     const wake = transcription.wake || await runIrisStage(
-      "Đang kiểm tra Hey Iris", "Kiểm tra Hey Iris quá lâu. Bạn có thể thử lại.", 10000,
+      `Đang kiểm tra ${irisWakeName}`, `Kiểm tra ${irisWakeName} quá lâu. Bạn có thể thử lại.`, 10000,
       signal => fetch("/api/iris/wake", {
         method: "POST",
         headers: {"Content-Type": "application/json"},
@@ -109,7 +113,7 @@ async function processHandsfreePhrase(frames, rate) {
       irisFollowupUntil = 0;
       clearTimeout(irisFollowupTimer);
       void fetch("/api/iris/cancel", {method: "POST"}).catch(() => {});
-      handsfreeStatus.textContent = "Đang chờ Hey Iris";
+      handsfreeStatus.textContent = `Đang chờ ${irisWakeName}`;
       return;
     }
     if (!wake.matched && Date.now() < irisFollowupUntil) {
@@ -142,7 +146,7 @@ async function processHandsfreePhrase(frames, rate) {
     if (handsfreeAbortController === controller) {
       handsfreeAbortController = null;
       handsfreeBusy = false;
-      if (handsfreeStream && navigator.onLine) handsfreeStatus.textContent = "Đang chờ Hey Iris";
+      if (handsfreeStream && navigator.onLine) handsfreeStatus.textContent = `Đang chờ ${irisWakeName}`;
     }
   }
 }
@@ -225,7 +229,7 @@ function stopHandsfree() {
   handsfreeContext = null;
   handsfreeFrames = [];
   handsfreeButton.setAttribute("aria-pressed", "false");
-  handsfreeButton.textContent = "Bật nghe “Hey Iris”";
+  handsfreeButton.textContent = `Bật nghe “${irisWakeName}”`;
 }
 
 function encodeHandsfreeWav(frames, rate) {
