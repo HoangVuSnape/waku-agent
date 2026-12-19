@@ -38,3 +38,13 @@ Compare the same clip in both modes and show the effect of changing one word on 
 ## Graduation
 
 Keep model choices here until the user reviews results on held-out Vivo clips. Any runtime change needs a separate decision and deterministic coverage.
+
+## Ten answers per recording
+
+Place one or more original recordings in lab/evaluate/voice/private/inbox. Use 1.m4a for V01–V10, 2.m4a for V11–V20 and 3.m4a for V21–V30. Keep the original audio extension. Pause three seconds between answers. Keep the matching asr-reference.csv in private.
+
+```sh
+.venv/bin/python lab/evaluate/voice/batch.py lab/evaluate/voice/private
+```
+
+Each run creates a fresh clips folder with q1.wav through q30.wav for the supplied batches and a CSV with offsets. A count other than ten blocks scoring. Check the boundaries even when counts match, especially if a speaker paused or repeated a sentence. Use --split-only for review. Default scoring excludes V25–V30.
