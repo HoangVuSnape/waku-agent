@@ -182,6 +182,8 @@ def test_google_failure_keeps_local_event_and_reports_partial_success(tmp_path, 
     assert "SUMMARY:Local first" in (tmp_path / "calendar.ics").read_text()
     assert "Saved to the local calendar" in result
     assert "Google Calendar sync FAILED" in result
+    assert "but sync failed for Google Calendar" in result
+    assert "Event created:" not in result
     assert "Local first" in calendar.make_list_tool(conn).fn()
     conn.close()
 

@@ -44,6 +44,11 @@ POST_ROUTES = {
     "/api/compare/delete_run",
     # spec 015: judge one stored turn, on demand
     "/api/turn-evals/judge",
+    "/api/iris/wake",
+    "/api/iris/speech",
+    "/api/iris/cancel",
+    "/api/iris/permissions",
+    "/api/iris/pronunciations",
 }
 
 # Paths served on GET, either exactly or as a prefix.
@@ -55,6 +60,10 @@ GET_PATHS = {
     "/api/reveal",
     "/api/compare/history",
     "/static/",
+    "/iris",
+    "/iris/admin",
+    "/api/iris/permissions",
+    "/api/iris/pronunciations",
     # spec 008: the chat column alone, for waku.one to frame
     "/embed/chat",
     # spec 012: the Observability page's turns, tools, memory, spend, evals
@@ -64,7 +73,7 @@ GET_PATHS = {
 # Streaming endpoints. These are what the dashboard actually uses for chat and
 # racing; the browser reads them as SSE, so they are handled before the router.
 STREAM_ROUTES = {"/api/chat/stream", "/api/compare/stream", "/api/voice",
-                 "/api/graph/stream"}
+                 "/api/graph/stream", "/api/iris/stream"}
 
 # Every path do_GET matches, exactly or as a prefix. Group A's Judgment Arena
 # and Memory Arena added routes here without ever landing in GET_PATHS above —
@@ -604,7 +613,7 @@ def test_every_route_in_the_handler_is_pinned():
 
 def test_the_handlers_behind_the_routes_exist_and_are_callable():
     for name in ("collect", "chat", "chat_stream", "compare_stream", "graph_stream", "memory_action",
-                 "apply_settings", "run_query", "session_action", "pin_action",
+                 "apply_settings", "run_query", "session_action", "pin_action", "iris_wake_result",
                  "list_models", "events_since", "reveal_path", "settings_info",
                  "tools_info", "compare_clear", "compare_regrade", "compare_delete_run"):
         fn = getattr(dashboard, name, None)

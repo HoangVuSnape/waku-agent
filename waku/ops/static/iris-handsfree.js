@@ -1,0 +1,257 @@
+const handsfreeButton = document.getElementById("handsfree");
+const irisWakeName = handsfreeButton.dataset?.wake || "Hey Iris";
+const handsfreeStatus = document.getElementById("status");
+const handsfreeTranscript = document.getElementById("transcript");
+const handsfreeReply = document.getElementById("reply");
+let handsfreeContext = null, handsfreeStream = null, handsfreeProcessor = null;
+let handsfreeFrames = [], handsfreeQuiet = 0, handsfreeBusy = false;
+let irisFollowupUntil = 0, irisSpeaking = false;
+let irisFollowupTimer = null;
+let handsfreeAbortController = null;
+const handsfreeCorrectedSpeech =
+  new URLSearchParams(location.search).get("pronunciation") === "corrected";
+
+window.addEventListener("offline", () => {
+  discardHandsfreeRequest();
+  if (handsfreeStream) handsfreeStatus.textContent = "Mất mạng. Thử lại khi có kết nối.";
+});
+window.addEventListener("online", () => {
+  if (handsfreeStream) handsfreeStatus.textContent = `Đang chờ ${irisWakeName}`;
+});
+
+handsfreeButton.addEventListener("click", async () => {
+  if (handsfreeStream) {
+    stopHandsfree();
+    handsfreeStatus.textContent = "Sẵn sàng";
+    return;
+  }
+  if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+    handsfreeStatus.textContent = "Microphone cần HTTPS và quyền truy cập";
+    return;
+  }
+  try {
+    prepareNano();
+    button.disabled = true;
+    handsfreeButton.disabled = true;
+    handsfreeStream = await navigator.mediaDevices.getUserMedia({audio: true});
+    handsfreeContext = new AudioContext();
+    const input = handsfreeContext.createMediaStreamSource(handsfreeStream);
+    handsfreeProcessor = handsfreeContext.createScriptProcessor(4096, 1, 1);
+    handsfreeProcessor.onaudioprocess = captureHandsfreeFrame;
+    input.connect(handsfreeProcessor);
+    handsfreeProcessor.connect(handsfreeContext.destination);
+    handsfreeButton.setAttribute("aria-pressed", "true");
+    handsfreeButton.textContent = `Tắt nghe ${irisWakeName}`;
+    handsfreeStatus.textContent = `Đang chờ ${irisWakeName}`;
+  } catch (error) {
+    stopHandsfree();
+    handsfreeStatus.textContent = error.name === "NotAllowedError"
+      ? "Chưa được cấp quyền microphone"
+      : "Không mở được microphone";
+  } finally {
+    button.disabled = false;
+    handsfreeButton.disabled = false;
+  }
+});
+
+function captureHandsfreeFrame(event) {
+  if (!navigator.onLine) {
+    handsfreeFrames = [];
+    handsfreeQuiet = 0;
+    return;
+  }
+  if (irisSpeaking || handsfreeBusy) return;
+  const frame = new Float32Array(event.inputBuffer.getChannelData(0));
+  const rms = Math.sqrt(frame.reduce((sum, sample) => sum + sample * sample, 0)
+    / frame.length);
+  if (rms >= 0.012) {
+    handsfreeFrames.push(frame);
+    handsfreeQuiet = 0;
+  } else if (handsfreeFrames.length) {
+    handsfreeFrames.push(frame);
+    handsfreeQuiet++;
+    if (handsfreeQuiet >= 5) {
+      const frames = handsfreeFrames;
+      handsfreeFrames = [];
+      handsfreeQuiet = 0;
+      void processHandsfreePhrase(frames, handsfreeContext.sampleRate);
+    }
+  }
+}
+
+async function processHandsfreePhrase(frames, rate) {
+  if (handsfreeBusy || !navigator.onLine) return;
+  handsfreeBusy = true;
+  const controller = new AbortController();
+  handsfreeAbortController = controller;
+  try {
+    window.performance?.mark("iris:send");
+    const transcription = await runIrisStage(
+      "Đang nhận dạng giọng nói", "Nhận dạng giọng nói quá lâu. Bạn có thể thử lại.", 30000,
+      () => fetch("/api/voice", {
+        method: "POST", headers: {
+          "X-Iris-Wake": "1",
+          "X-Iris-Standby": Date.now() < irisFollowupUntil ? "0" : "1"
+        },
+        body: encodeHandsfreeWav(frames, rate), signal: controller.signal
+      }).then(response => response.json()), controller
+    );
+    if (controller.signal.aborted) return;
+    if (transcription.error) throw new Error(transcription.error);
+    if (!transcription.text) return;
+
+    const wake = transcription.wake || await runIrisStage(
+      `Đang kiểm tra ${irisWakeName}`, `Kiểm tra ${irisWakeName} quá lâu. Bạn có thể thử lại.`, 10000,
+      signal => fetch("/api/iris/wake", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({text: transcription.text}), signal
+      }).then(response => response.json()), controller
+    );
+    if (controller.signal.aborted) return;
+    if (wake.stop) {
+      irisFollowupUntil = 0;
+      clearTimeout(irisFollowupTimer);
+      void fetch("/api/iris/cancel", {method: "POST"}).catch(() => {});
+      handsfreeStatus.textContent = `Đang chờ ${irisWakeName}`;
+      return;
+    }
+    if (!wake.matched && Date.now() < irisFollowupUntil) {
+      handsfreeTranscript.textContent = transcription.text;
+      await answerHandsfreeIris(transcription.text, controller);
+      return;
+    }
+    if (!wake.matched) return;
+
+    handsfreeTranscript.textContent = transcription.text;
+    if (wake.message) await answerHandsfreeIris(wake.message, controller);
+    else {
+      handsfreeReply.textContent = irisGreeting;
+      irisSpeaking = true;
+      try {
+        await greetIris(controller);
+      } finally {
+        irisSpeaking = false;
+      }
+    }
+    if (controller.signal.aborted) return;
+    armIrisFollowup();
+  } catch (error) {
+    if (handsfreeAbortController === controller && error.name !== "AbortError") {
+      stopHandsfree();
+      handsfreeStatus.textContent = error.message;
+      button.textContent = "Nhấn để thử lại";
+    }
+  } finally {
+    if (handsfreeAbortController === controller) {
+      handsfreeAbortController = null;
+      handsfreeBusy = false;
+      if (handsfreeStream && navigator.onLine) handsfreeStatus.textContent = `Đang chờ ${irisWakeName}`;
+    }
+  }
+}
+
+async function answerHandsfreeIris(message, controller) {
+  const spoken = await runIrisStage(
+    "Đang hỏi Waku", "Waku trả lời quá lâu. Bạn có thể thử lại.", 60000,
+    signal => askHandsfreeIris(message, signal), controller
+  );
+  if (controller.signal.aborted) return;
+  await playHandsfreeReply(spoken, controller);
+}
+
+function playHandsfreeReply(text, controller) {
+  return runIrisStage(
+    "Đang đọc câu trả lời", "Phát giọng nói quá lâu. Bạn có thể đọc câu trả lời bên dưới.", 60000,
+    signal => speakHandsfree(text, signal), controller
+  );
+}
+
+async function askHandsfreeIris(message, signal) {
+  const answer = await askIris(message, signal);
+  if (signal.aborted) return;
+  handsfreeReply.textContent = answer;
+  const spoken = [confirmationWarning.hidden ? "" : confirmationWarning.textContent, answer]
+    .filter(Boolean).join(". ");
+  rememberIrisSpeech(confirmationWarning.hidden ? spoken : "");
+  return spoken;
+}
+
+function armIrisFollowup() {
+  clearTimeout(irisFollowupTimer);
+  irisFollowupUntil = Date.now() + 8000;
+  irisFollowupTimer = setTimeout(async () => {
+    if (Date.now() >= irisFollowupUntil) {
+      irisFollowupUntil = 0;
+      await fetch("/api/iris/cancel", {method: "POST"});
+    }
+  }, 8000);
+}
+
+async function speakHandsfree(text, signal) {
+  window.performance?.mark("iris:tts_request");
+  const response = await fetch("/api/iris/speech", {
+    method: "POST",
+    headers: speechHeaders(),
+    body: JSON.stringify({text, corrected: handsfreeCorrectedSpeech}), signal
+  });
+  if (!response.ok) throw new Error("Chưa chuẩn bị được giọng đọc. Bạn có thể bấm nghe lại.");
+  cachedIrisSpeech = {text, ...await response.json()};
+  if (signal.aborted) return;
+  irisSpeaking = true;
+  try {
+    await playSpeech(cachedIrisSpeech, signal);
+  } finally {
+    irisSpeaking = false;
+  }
+}
+
+function discardHandsfreeRequest() {
+  clearTimeout(irisFollowupTimer);
+  irisFollowupUntil = 0;
+  handsfreeFrames = [];
+  handsfreeQuiet = 0;
+  handsfreeBusy = false;
+  if (handsfreeAbortController) handsfreeAbortController.abort();
+  handsfreeAbortController = null;
+  if (window.speechSynthesis) speechSynthesis.cancel();
+  irisSpeaking = false;
+  void fetch("/api/iris/cancel", {method: "POST"}).catch(() => {});
+}
+
+function stopHandsfree() {
+  discardHandsfreeRequest();
+  if (handsfreeProcessor) handsfreeProcessor.disconnect();
+  if (handsfreeStream) handsfreeStream.getTracks().forEach(track => track.stop());
+  if (handsfreeContext) void handsfreeContext.close();
+  handsfreeProcessor = null;
+  handsfreeStream = null;
+  handsfreeContext = null;
+  handsfreeFrames = [];
+  handsfreeButton.setAttribute("aria-pressed", "false");
+  handsfreeButton.textContent = `Bật nghe “${irisWakeName}”`;
+}
+
+function encodeHandsfreeWav(frames, rate) {
+  const samples = frames.reduce((all, frame) => {
+    all.push(...frame);
+    return all;
+  }, []);
+  const buffer = new ArrayBuffer(44 + samples.length * 2);
+  const view = new DataView(buffer);
+  const tag = (offset, value) => [...value].forEach((char, index) =>
+    view.setUint8(offset + index, char.charCodeAt(0)));
+  tag(0, "RIFF"); view.setUint32(4, 36 + samples.length * 2, true);
+  tag(8, "WAVE"); tag(12, "fmt "); view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+  view.setUint32(24, rate, true); view.setUint32(28, rate * 2, true);
+  view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+  tag(36, "data"); view.setUint32(40, samples.length * 2, true);
+  let offset = 44;
+  for (const sample of samples) {
+    const value = Math.max(-1, Math.min(1, sample));
+    view.setInt16(offset, value < 0 ? value * 0x8000 : value * 0x7fff, true);
+    offset += 2;
+  }
+  return new Blob([view], {type: "audio/wav"});
+}

@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Quản trị Iris</title>
+  <link rel="stylesheet" href="/static/design/fonts.css">
+  <link rel="stylesheet" href="/static/design/tokens.css">
+  <link rel="stylesheet" href="/static/design/type.css">
+  <link rel="stylesheet" href="/static/iris.css">
+</head>
+<body>
+  <main>
+    <header><a href="/iris">Iris</a><span id="status" role="status">Đang tải</span></header>
+    <section class="admin">
+      <h1>Quyền voice</h1>
+      <p>Chọn hành động Iris được phép dùng. Tạo, sửa hoặc xóa lịch luôn cần anh xác nhận riêng.</p>
+      <label><input id="create_event" type="checkbox"> Tạo lịch</label>
+      <label><input id="edit_event" type="checkbox"> Sửa lịch</label>
+      <label><input id="delete_event" type="checkbox"> <strong class="danger">Xóa lịch</strong></label>
+      <p id="pending-warning" class="danger" role="alert" hidden></p>
+      <button id="save" type="button">Lưu quyền</button>
+    </section>
+    <section class="admin">
+      <h2>Từ điển phát âm cho TTS</h2>
+      <p>Quy tắc này chỉ đổi cách đọc. Transcript và câu chat vẫn giữ nguyên. Giá trị có thể là chuỗi, hoặc object gồm <code>spoken</code> và <code>lang</code>.</p>
+      <textarea id="pronunciations" rows="8" spellcheck="false" aria-label="Từ điển phát âm JSON"></textarea>
+      <button id="save-pronunciations" type="button">Lưu từ điển</button>
+      <p>So sánh giọng gốc ở <a href="/iris">/iris</a> với cách đọc áp dụng từ điển ở <a href="/iris?pronunciation=corrected">/iris?pronunciation=corrected</a>.</p>
+      <p id="pronunciation-status" role="status"></p>
+    </section>
+    <footer>Công cụ mới không được cấp quyền voice tự động. Các cài đặt lưu trên máy chủ Waku.</footer>
+  </main>
+  <script src="/static/iris-admin.js"></script>
+</body>
+</html>

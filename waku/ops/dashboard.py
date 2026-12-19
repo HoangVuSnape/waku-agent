@@ -66,6 +66,7 @@ PORT = 7777
 # served as-is by this stdlib server — no build step, no framework. Edit those
 # to change the UI; edit this file to change the server/API.
 STATIC = Path(__file__).resolve().parent / "static"
+_pending_voice_action: dict | None = None
 
 
 def chat(message: str) -> dict:
@@ -88,7 +89,8 @@ def chat(message: str) -> dict:
     return final
 
 
-def chat_stream(message: str, emit) -> None:
+def chat_stream(message: str, emit, *, session_id: str | None = None,
+                source: str = "dashboard") -> None:
     """Run one turn, calling emit(kind, event) for every harness event AS it
     happens — gate decision, tool calls, and the reply text token by token —
     so the browser can show thinking stream in (like the CLI/voice do). Ends
@@ -105,16 +107,92 @@ def chat_stream(message: str, emit) -> None:
     events: list[dict] = []
 
     def observer(kind, ev):
+        if kind == "voice_reply" and _pending_voice_action:
+            ev = {**ev, "confirmation": {key: _pending_voice_action[key]
+                                         for key in ("action", "warning")}}
         if kind in ("gate", "consolidation", "route", "triage", "slot", "report"):
             events.append({"kind": kind, **ev})
         emit(kind, ev)
 
+    global _pending_voice_action
     with agent_lock:
         agent = get_agent()
-        maybe_rotate_session(agent)
-        start = datetime.now(UTC)
-        result = agent.respond(message, observer=observer, source="dashboard", stream=True)
-        latency_ms = int((datetime.now(UTC) - start).total_seconds() * 1000)
+        previous_session = agent.session.session_id if session_id else None
+        try:
+            if session_id:
+                agent.session.switch(session_id)
+                if source == "voice" and _pending_voice_action is not None:
+                    from waku.gateway.voice_actions import confirmation_intent, load_enabled_actions
+
+                    if time.monotonic() - _pending_voice_action["created_at"] > 120:
+                        _pending_voice_action = None
+                    intent = confirmation_intent(
+                        message, destructive=_pending_voice_action is not None
+                        and _pending_voice_action["action"] == "delete_event"
+                    )
+                    if intent and _pending_voice_action is not None:
+                        pending = _pending_voice_action
+                        _pending_voice_action = None
+                        if intent == "confirm":
+                            if pending["action"] not in load_enabled_actions(agent.settings.home):
+                                reply = "That voice action is disabled. Nothing was changed."
+                            else:
+                                tool = agent.tools.get(pending["action"])
+                                if tool is None:
+                                    reply = "That calendar action is unavailable. Nothing was changed."
+                                else:
+                                    args = dict(pending["args"])
+                                    if pending["action"] in {"edit_event", "delete_event"}:
+                                        args["_confirmed"] = True
+                                    reply = tool.fn(**args)
+                        else:
+                            reply = "I cancelled the calendar proposal. Nothing was changed."
+                        agent.session.add_exchange(message, reply, source=source,
+                                                  meta={"action": pending["action"], "confirmed":
+                                                        intent == "confirm"})
+                        emit("done", {"reply": reply, "tools": [], "used": [],
+                                      "iterations": 0, "latency_ms": 0,
+                                      "model": agent.settings.model})
+                        return
+                    _pending_voice_action = None
+            else:
+                maybe_rotate_session(agent)
+            start = datetime.now(UTC)
+            original_tools = agent.tools if source == "voice" else None
+            if source == "voice":
+                from waku.gateway.voice_actions import (
+                    VoiceToolView,
+                    action_warning,
+                    load_enabled_actions,
+                )
+
+                def propose_action(action, args):
+                    global _pending_voice_action
+                    warning = action_warning(action, args)
+                    _pending_voice_action = {
+                        "action": action,
+                        "args": dict(args),
+                        "warning": warning,
+                        "created_at": time.monotonic(),
+                    }
+                    return ("PROPOSAL ONLY. Do not claim that the event was created. "
+                            "Read the exact target and consequence, then request explicit confirmation. "
+                            + warning)
+
+                agent.tools = VoiceToolView(
+                    original_tools,
+                    propose_action,
+                    enabled_actions=load_enabled_actions(agent.settings.home),
+                )
+            try:
+                result = agent.respond(message, observer=observer, source=source, stream=True)
+            finally:
+                if source == "voice":
+                    agent.tools = original_tools
+            latency_ms = int((datetime.now(UTC) - start).total_seconds() * 1000)
+        finally:
+            if session_id:
+                agent.session.switch(previous_session)
 
     gate = next((e for e in events if e["kind"] == "gate"), None)
     cons = next((e for e in events if e["kind"] == "consolidation"), None)
@@ -125,6 +203,9 @@ def chat_stream(message: str, emit) -> None:
     quick = bool(route) and route.get("target") == "quick_reply"
     emit("done", {
         "reply": result.reply,
+        "confirmation": ({"action": _pending_voice_action["action"],
+                          "warning": _pending_voice_action["warning"]}
+                         if source == "voice" and _pending_voice_action else None),
         "gate": {"decision": gate["decision"], "reason": gate.get("reason")} if gate else None,
         "graph": ({"workflow": route.get("workflow", "triage"),
                    "route": "quick" if quick else "full",
@@ -149,7 +230,7 @@ def chat_stream(message: str, emit) -> None:
         "iterations": result.iterations,
         "latency_ms": latency_ms,
         # which brain answered — shown per card; a quick graph turn was the small model
-        "model": agent.settings.small_model if quick else agent.settings.model,
+        "model": agent.settings.small_model if quick else (getattr(result, "reply_model", "") or agent.settings.model),
         # Spec 011: the turn's receipt, the same object the chat log keeps in
         # meta.receipt, so a reopened thread draws the same line
         "receipt": getattr(result, "receipt", None),
@@ -760,7 +841,16 @@ _whisper = None
 _whisper_lock = threading.Lock()
 
 
-def transcribe_audio(raw: bytes) -> dict:
+def iris_asr_options(standby: bool) -> dict:
+    options = {}
+    if language := os.getenv("WAKU_WAKE_LANG"):
+        options["language"] = language
+    if standby and (hint := os.getenv("WAKU_IRIS_WAKE_HINT")):
+        options["hotwords"] = hint
+    return options
+
+
+def transcribe_audio(raw: bytes, **options) -> dict:
     """Server-side speech-to-text for the dashboard mic button — the SAME local
     Whisper (`make voice` uses it), so voice works in the browser without any
     cloud. Needs the [voice] extra. Returns {text} or a friendly {error}."""
@@ -782,7 +872,7 @@ def transcribe_audio(raw: bytes) -> dict:
     with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
         tmp.write(raw)
     try:
-        segments, _ = _whisper.transcribe(tmp.name)
+        segments, _ = _whisper.transcribe(tmp.name, **options)
         return {"text": " ".join(s.text for s in segments).strip()}
     except Exception as exc:
         return {"error": f"transcription failed: {exc}"}
@@ -791,6 +881,81 @@ def transcribe_audio(raw: bytes) -> dict:
             _os.unlink(tmp.name)
         except OSError:
             pass
+
+
+def iris_wake_phrases():
+    configured = os.getenv("WAKU_WAKE_WORD", "Hey Iris,Hey Irys")
+    return [v.strip() for v in configured.split(",") if v.strip()]
+
+
+def iris_wake_result(text: str) -> dict:
+    """Match an explicit Iris wake prefix without fuzzy ambient-speech hits."""
+    import unicodedata
+
+    heard = unicodedata.normalize("NFC", text.strip())
+
+    def words(value: str) -> list[str]:
+        normalized = unicodedata.normalize("NFKD", value.casefold())
+        return re.sub(r"[^a-z0-9 ]", "", normalized).split()
+
+    heard_words = words(heard)
+    normalized = " ".join(heard_words)
+    stop_phrases = {"stop", "stop listening", "thoi", "thoi em", "xong roi",
+                    "cam on", "cam on em", "thats all", "goodbye"}
+    if normalized in stop_phrases:
+        return {"matched": False, "message": "", "stop": True}
+    for variant in iris_wake_phrases():
+        # Match explicit variants in Unicode. Keep the accent folding for stop phrases only.
+        tokens = unicodedata.normalize("NFC", variant).split()
+        between_words = r"[\s,;:.!?—-]+".join(map(re.escape, tokens))
+        prefix = re.compile(
+            r"^\s*" + between_words + r"(?=$|[^\w])[\s,;:.!?—-]*",
+            re.IGNORECASE,
+        )
+        match = prefix.match(heard)
+        if match:
+            return {"matched": True,
+                    "message": heard[match.end():].lstrip(" ,.!?—-"),
+                    "stop": False}
+    return {"matched": False, "message": "", "stop": False}
+
+
+def record_iris_failure(message: str, stage: str, error: Exception) -> None:
+    """Put a safe, searchable failure marker in Iris's dashboard conversation."""
+    with agent_lock:
+        agent = get_agent()
+        if agent.memory is not None:
+            agent.memory.log_chat(
+                message,
+                f"Iris could not complete this request during {stage} "
+                f"({type(error).__name__}).",
+                session_id="iris",
+                source="voice",
+                meta={"status": "error", "stage": stage,
+                      "error_type": type(error).__name__},
+            )
+
+
+def iris_permissions_payload(home: Path) -> dict:
+    from waku.gateway.voice_actions import load_enabled_actions
+
+    confirmation = None
+    if _pending_voice_action is not None:
+        confirmation = {"action": _pending_voice_action["action"],
+                        "warning": _pending_voice_action["warning"]}
+    return {
+        "supported": ["create_event", "edit_event", "delete_event"],
+        "enabled": sorted(load_enabled_actions(home)),
+        "confirmation": confirmation,
+    }
+
+
+def iris_speech_segments(text: str, home: Path, *, corrected: bool = False) -> list[dict[str, str]]:
+    """Speech-only TTS formatting; chat and transcript continue to use `text`."""
+    from waku.gateway.voice_text import load_pronunciations, speech_segments
+
+    pronunciations = load_pronunciations(home) if corrected else {}
+    return speech_segments(text, pronunciations)
 
 
 def _thread_history(conn, sid: str) -> list[dict]:
@@ -1073,7 +1238,31 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
-        if self.path == "/api/data":
+        if self.path == "/iris" or self.path.startswith("/iris?"):
+            from waku.gateway import iris_nano
+
+            page = (STATIC / "iris.html").read_bytes()
+            phrases = iris_wake_phrases()
+            if phrases:
+                page = page.replace(b"Hey Iris", html.escape(phrases[0]).encode())
+            if iris_nano.enabled():
+                greeting = iris_nano.greeting(load_settings().home)
+                page = page.replace(b'data-nano="off"', b'data-nano="on"')
+                page = page.replace(b'data-wav=""', b'data-wav="' + greeting + b'"')
+            self._send(page, "text/html; charset=utf-8", no_cache=True)
+        elif self.path == "/iris/admin":
+            self._send((STATIC / "iris-admin.html").read_bytes(),
+                       "text/html; charset=utf-8", no_cache=True)
+        elif self.path == "/api/iris/permissions":
+            self._send(json.dumps(iris_permissions_payload(load_settings().home)).encode(),
+                       "application/json", no_cache=True)
+        elif self.path == "/api/iris/pronunciations":
+            from waku.gateway.voice_text import load_pronunciations
+
+            pronunciations = load_pronunciations(load_settings().home)
+            self._send(json.dumps({"pronunciations": pronunciations}, ensure_ascii=False).encode(),
+                       "application/json", no_cache=True)
+        elif self.path == "/api/data":
             self._send(json.dumps(collect(), default=str).encode(), "application/json")
         elif self.path == "/api/session" or self.path.startswith("/api/session?"):
             # The two reads of chat history, for the hosted front door
@@ -1199,10 +1388,70 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         length = int(self.headers.get("Content-Length", 0))
+        if self.path == "/api/iris/wake":
+            payload = json.loads(self.rfile.read(length) or "{}")
+            out = iris_wake_result(str(payload.get("text") or ""))
+            self._send(json.dumps(out).encode(), "application/json")
+            return
+        if self.path == "/api/iris/speech":
+            payload = json.loads(self.rfile.read(length) or "{}")
+            out = {"segments": iris_speech_segments(
+                str(payload.get("text") or ""), load_settings().home,
+                corrected=bool(payload.get("corrected")),
+            )}
+            if self.headers.get("X-Iris-Audio") == "nano":
+                from waku.gateway import iris_nano
+
+                audio = iris_nano.render("".join(part["text"] for part in out["segments"]))
+                if audio:
+                    out["audio"] = audio
+            self._send(json.dumps(out).encode(), "application/json")
+            return
+        if self.path == "/api/iris/cancel":
+            global _pending_voice_action
+            with agent_lock:
+                _pending_voice_action = None
+            self._send(json.dumps({"ok": True}).encode(), "application/json")
+            return
+        if self.path == "/api/iris/permissions":
+            from waku.gateway.voice_actions import save_enabled_actions
+
+            payload = json.loads(self.rfile.read(length) or "{}")
+            try:
+                enabled = save_enabled_actions(load_settings().home,
+                                               payload.get("enabled", {}))
+                out = {"ok": True, "enabled": sorted(enabled)}
+            except (TypeError, ValueError) as exc:
+                out = {"error": str(exc)}
+            self._send(json.dumps(out).encode(), "application/json")
+            return
+        if self.path == "/api/iris/pronunciations":
+            from waku.gateway.voice_text import save_pronunciations
+
+            payload = json.loads(self.rfile.read(length) or "{}")
+            try:
+                pronunciations = save_pronunciations(
+                    load_settings().home, payload.get("pronunciations", {})
+                )
+                out = {"ok": True, "pronunciations": pronunciations}
+            except ValueError as exc:
+                out = {"error": str(exc)}
+            self._send(json.dumps(out, ensure_ascii=False).encode(), "application/json")
+            return
         # /api/voice takes a raw audio blob, not JSON — handle it first.
         if self.path == "/api/voice":
+            started = time.monotonic()
             raw = self.rfile.read(length)
-            self._send(json.dumps(transcribe_audio(raw)).encode(), "application/json")
+            received = time.monotonic()
+            iris = self.headers.get("X-Iris-Wake") == "1"
+            standby = self.headers.get("X-Iris-Standby") == "1"
+            result = transcribe_audio(raw, **(iris_asr_options(standby) if iris else {}))
+            if iris and result.get("text"):
+                result["wake"] = iris_wake_result(result["text"])
+                print(f"Iris voice bytes={len(raw)} body_ms={int((received - started) * 1000)} "
+                      f"asr_ms={int((time.monotonic() - received) * 1000)} "
+                      f"wake={result['wake']['matched']}", flush=True)
+            self._send(json.dumps(result).encode(), "application/json")
             return
         # /api/chat/stream streams harness events (SSE) as the turn runs.
         if self.path == "/api/chat/stream":
@@ -1226,6 +1475,31 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 chat_stream(message, emit)
             except Exception as exc:  # surface as a terminal event, don't 500
+                emit("done", {"error": error_text(exc)})
+            return
+        if self.path == "/api/iris/stream":
+            payload = json.loads(self.rfile.read(length) or "{}")
+            message = (payload.get("message") or "").strip()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-cache")
+            self.end_headers()
+
+            def emit(kind, ev):
+                try:
+                    self.wfile.write(
+                        f"data: {json.dumps({'kind': kind, **ev}, default=str)}\n\n".encode())
+                    self.wfile.flush()
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+
+            if not message:
+                emit("done", {"error": "empty message"})
+                return
+            try:
+                chat_stream(message, emit, session_id="iris", source="voice")
+            except Exception as exc:
+                record_iris_failure(message, "response", exc)
                 emit("done", {"error": error_text(exc)})
             return
         # /api/compare/stream races several models, emitting each result as it lands.

@@ -57,6 +57,10 @@ def _install_fake_oauth_modules(monkeypatch, *, execute_error: Exception | None 
         def to_json(self):
             return '{"token": "fake-oauth-token"}'
 
+        def has_scopes(self, scopes):
+            captured["scope_check"] = scopes
+            return captured.get("scope_granted", True)
+
     google_oauth2_credentials.Credentials = FakeCredentials
     google_oauth2.credentials = google_oauth2_credentials
     google.oauth2 = google_oauth2
@@ -113,7 +117,7 @@ def _install_fake_oauth_modules(monkeypatch, *, execute_error: Exception | None 
             super().__init__(message)
 
     class FakeRequest:
-        def execute(self, *, num_retries):
+        def execute(self, *, num_retries=None):
             captured["num_retries"] = num_retries
             if execute_error is not None:
                 if isinstance(execute_error, tuple):
@@ -345,7 +349,7 @@ def test_probe_keeps_non_auth_http_failure_generic(tmp_path, monkeypatch):
         calendar.probe_google_calendar(tmp_path, "missing@example.com")
 
 
-def test_google_calendar_uses_bundled_client_and_readonly_scope_by_default(
+def test_google_calendar_uses_default_event_scope_with_bundled_client(
     tmp_path, monkeypatch
 ):
     captured = _install_fake_oauth_modules(monkeypatch)
@@ -403,7 +407,7 @@ def test_google_calendar_credentials_json_overrides_client_not_scope(
     assert "read-only via credentials.json override" in result
 
 
-def test_google_calendar_token_loading_uses_default_readonly_scopes(
+def test_google_calendar_token_loading_uses_default_event_scopes(
     tmp_path, monkeypatch
 ):
     captured = _install_fake_oauth_modules(monkeypatch)
@@ -416,5 +420,101 @@ def test_google_calendar_token_loading_uses_default_readonly_scopes(
 
     assert creds is not None
     assert captured["loaded_token_path"] == str(token_file)
-    assert captured["loaded_scopes"] == google_calendar.DEFAULT_SCOPES
-    assert captured["loaded_scopes"] == [google_calendar.READONLY_SCOPE]
+    assert captured["loaded_scopes"] is None
+    assert captured["scope_check"] == [google_calendar.READONLY_SCOPE]
+
+
+def test_legacy_calendar_token_supplies_reads_but_not_event_edits(
+    tmp_path, monkeypatch
+):
+    captured = _install_fake_oauth_modules(monkeypatch)
+    legacy_token = tmp_path / "token.json"
+    legacy_token.write_text('{"token": "existing"}', encoding="utf-8")
+
+    assert google_calendar.is_connected(tmp_path)
+    result = google_calendar.list_google_events(
+        tmp_path, start="2026-12-18", end="2026-12-18"
+    )
+    assert result == "No Google Calendar events between 2026-12-18 and 2026-12-18."
+    assert captured["loaded_token_path"] == str(legacy_token)
+
+    with pytest.raises(RuntimeError, match="/connect google-write"):
+        google_calendar.edit_google_event(tmp_path, "event-7", {"summary": "Changed"})
+
+
+def test_google_calendar_refuses_read_only_token_for_write_scope(tmp_path, monkeypatch):
+    _install_fake_oauth_modules(monkeypatch)
+    monkeypatch.setitem(sys.modules, "googleapiclient.discovery", ModuleType("googleapiclient.discovery"))
+    (tmp_path / "google-write-token.json").write_text('{"token": "old-read-token"}', encoding="utf-8")
+
+    monkeypatch.setattr(sys.modules["google.oauth2.credentials"], "Credentials", type(
+        "ReadOnlyCredentials", (), {
+            "from_authorized_user_file": classmethod(lambda cls, path: SimpleNamespace(
+                expired=False, refresh_token=None, valid=True,
+                has_scopes=lambda scopes: False,
+            ))
+        }
+    ))
+    assert google_calendar._load_credentials(
+        tmp_path, google_calendar.WRITE_SCOPES, write=True
+    ) is None
+
+
+def test_google_write_consent_uses_a_separate_token_and_scope(tmp_path, monkeypatch):
+    captured = _install_fake_oauth_modules(monkeypatch)
+    monkeypatch.setattr(
+        google_calendar, "BUNDLED_CLIENT_CONFIG",
+        {"installed": {"client_id": "fake", "client_secret": "fake"}},
+    )
+
+    result = google_calendar.connect_write(tmp_path)
+
+    assert captured["flow_scopes"] == [google_calendar.WRITE_SCOPE]
+    assert (tmp_path / "google-write-token.json").exists()
+    assert not (tmp_path / "google-token.json").exists()
+    assert "edit access" in result
+
+
+def test_google_event_edit_and_delete_use_exact_ids_without_invite_notifications(
+    tmp_path, monkeypatch
+):
+    captured = []
+
+    class Request:
+        def __init__(self):
+            self.headers = {}
+
+        def execute(self):
+            return {"id": "event-7"}
+
+    class Events:
+        def patch(self, **kwargs):
+            request = Request()
+            captured.append(("patch", kwargs, request))
+            return request
+
+        def delete(self, **kwargs):
+            request = Request()
+            captured.append(("delete", kwargs, request))
+            return request
+
+    class Service:
+        def events(self):
+            return Events()
+
+    monkeypatch.setattr(google_calendar, "_event_service", lambda home, **kwargs: Service())
+    result = google_calendar.edit_google_event(
+        tmp_path, "event-7", {"summary": "Trip planning"}, etag="etag-7"
+    )
+    google_calendar.delete_google_event(tmp_path, "event-7", etag="etag-7")
+
+    assert result == {"id": "event-7"}
+    assert captured == [
+        ("patch", {"calendarId": "primary", "eventId": "event-7",
+                   "body": {"summary": "Trip planning"}, "sendUpdates": "none"},
+         captured[0][2]),
+        ("delete", {"calendarId": "primary", "eventId": "event-7", "sendUpdates": "none"},
+         captured[1][2]),
+    ]
+    assert captured[0][2].headers == {"If-Match": "etag-7"}
+    assert captured[1][2].headers == {"If-Match": "etag-7"}

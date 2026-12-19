@@ -105,11 +105,11 @@ class Memory:
         return SqliteEpisodeStore(conn)
 
     # ---- retrieval (gated — see retrieval_gate.py for why)
-    def gated_retrieve(self, message: str, notify=None) -> str:
+    def gated_retrieve(self, message: str, notify=None, *, model="") -> str:
         # Spec 011 A2: with a notify, the gate's model call is counted too.
         client = metered(self.client, "gate", notify) if notify else self.client
         retrieve, query, reason = retrieval_gate.should_retrieve(
-            client, self.settings.small_model, message
+            client, model or self.settings.small_model, message
         )
         if notify:
             notify("gate", {"decision": "retrieve" if retrieve else "skip", "reason": reason})
@@ -250,7 +250,8 @@ class Memory:
             if path.stem.isdigit() and path.name not in current:
                 path.unlink()
 
-    def maybe_consolidate(self, notify=None, report: str = "", recalled: str = "") -> None:
+    def maybe_consolidate(self, notify=None, report: str = "", recalled: str = "",
+                          *, model: str = "") -> None:
         """`report` is the research report this turn saved, if it saved one
         (spec 009 B): its findings stay in it, not in loose facts. `recalled`
         is the memory this turn read: a fact that only repeats it is not kept
@@ -258,7 +259,7 @@ class Memory:
         kept = consolidation.kept_if_due(
             self.conn,
             metered(self.client, "consolidation", notify) if notify else self.client,
-            self.settings.small_model,
+            model or self.settings.small_model,
             self.settings.consolidate_every,
             self.facts,
             self.episodes,

@@ -148,6 +148,15 @@ DECISIONS: dict[str, str] = {
     "/api/judgment-arena/key": BLOCK,
     "/api/judgment-arena/stream": BLOCK,
     "/api/voice": BLOCK,
+    # Iris, including local voice permissions, is not supported on hosted waku.
+    "/iris": BLOCK,
+    "/iris/admin": BLOCK,
+    "/api/iris/stream": BLOCK,
+    "/api/iris/wake": BLOCK,
+    "/api/iris/speech": BLOCK,
+    "/api/iris/cancel": BLOCK,
+    "/api/iris/permissions": BLOCK,
+    "/api/iris/pronunciations": BLOCK,
     "/api/reveal": BLOCK,
 }
 
@@ -165,6 +174,14 @@ BLOCK_MESSAGES: dict[str, str] = {
     "/api/judgment-arena/key": ARENA_BLOCKED,
     "/api/judgment-arena/stream": ARENA_BLOCKED,
     "/api/voice": VOICE_BLOCKED,
+    "/iris": VOICE_BLOCKED,
+    "/iris/admin": VOICE_BLOCKED,
+    "/api/iris/stream": VOICE_BLOCKED,
+    "/api/iris/wake": VOICE_BLOCKED,
+    "/api/iris/speech": VOICE_BLOCKED,
+    "/api/iris/cancel": VOICE_BLOCKED,
+    "/api/iris/permissions": VOICE_BLOCKED,
+    "/api/iris/pronunciations": VOICE_BLOCKED,
     "/api/reveal": REVEAL_BLOCKED,
 }
 

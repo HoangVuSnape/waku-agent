@@ -81,14 +81,49 @@ gcloud auth application-default login \
 WAKU_GOOGLE_CALENDAR=1 waku
 ```
 
+## Edit or delete a Google Calendar event from Iris
+
+Google reads keep their existing read-only connection. Editing or deleting
+requires a separate `/connect google-write` consent flow, which stores a second
+token and leaves the read token intact. Event edits and deletions are opt-in
+per action in the Iris admin page, then require a read-back warning and a
+separate confirmation. Until write access is connected, the event stays
+unchanged.
+
+For compatibility, Calendar reads can also use a legacy `token.json` in the
+configured Waku home when its scopes allow reading events. Iris never uses
+that legacy token to authorize an edit or deletion; those actions require the
+separate `google-write-token.json` consent.
+
 Nothing secret ever needs to live in the repo: the client file is read once by
 `gcloud`, and the credentials it mints land in `~/.config/gcloud/`. (`.gitignore`
 also blocks `credentials.json` and `*token*.json` as a second line of defence.)
 
-The target defaults to the signed-in user's `primary` calendar; set
-`WAKU_GOOGLE_CALENDAR_ID` for another calendar. `list_events` still reads the
-local database. Google failures never roll back the local event, and attendee
+The event-write target defaults to the signed-in user's `primary` calendar; set
+`WAKU_GOOGLE_CALENDAR_ID` for another calendar. `list_events` reads the primary
+Google calendar when connected and Waku's local calendar. If the Google read
+fails, Waku reports that its contents are unknown instead of saying the day is
+empty. A Google write failure never rolls back the local event, and attendee
 notifications are suppressed (`sendUpdates=none`).
+
+## Iris bilingual TTS pronunciation trial
+
+The Iris admin page stores speech-only pronunciation overrides in
+`iris-pronunciations.json` under the configured `WAKU_HOME`. Add only
+pronunciations that have been reviewed. Open `/iris` for the language-aware
+baseline, then `/iris?pronunciation=corrected` to hear the same reply with the
+dictionary. The displayed transcript and chat history always keep the original
+text. Each entry maps the original phrase to spoken text and a `vi-VN` or
+`en-US` voice language.
+
+## Authenticated Android phone route
+
+The Waku dashboard is unauthenticated and should stay on loopback. To serve
+only the Iris phone page and its voice endpoints over authenticated HTTPS, use
+the [Caddy phone-route guide](../deploy/iris/README.md) and its allowlisted
+example. It uses an internal CA, so install that CA's root certificate on the
+Android phone before entering the Basic Auth password. The example has not yet
+been run on the user's Linux host.
 
 ## Share one memory with your other agents (Waku Memory)
 

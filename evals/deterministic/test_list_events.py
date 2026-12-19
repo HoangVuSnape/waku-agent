@@ -48,13 +48,13 @@ def test_list_events_merges_sources_and_labels_them(conn, home, monkeypatch):
     seed_local(conn, "Local Sync", "2026-08-15T10:00", "2026-08-15T11:00")
     
     monkeypatch.setattr("waku.tools.google_calendar.is_connected", lambda h: True)
-    monkeypatch.setattr("waku.tools.google_calendar.list_google_events", lambda h, s, e, l: "- Google Sync: 2026-08-15T14:00 → 2026-08-15T15:00")
+    monkeypatch.setattr("waku.tools.google_calendar.list_google_events", lambda h, s, e, l: "[google:g-1] Google Sync | 2026-08-15T14:00 → 2026-08-15T15:00")
     
     tool = make_list_tool(conn, home)
     result = tool.fn()
     
     assert "From Google Calendar:" in result
-    assert "Google Sync: 2026-08-15T14:00 → 2026-08-15T15:00" in result
+    assert "Google Sync | 2026-08-15T14:00 → 2026-08-15T15:00" in result
     assert "From waku's local calendar" in result
     assert "Local Sync: 2026-08-15T10:00 → 2026-08-15T11:00" in result
 
@@ -62,7 +62,10 @@ def test_list_events_merges_sources_and_labels_them(conn, home, monkeypatch):
 def test_list_events_empty_names_calendars_checked(conn, home, monkeypatch):
     """An empty result names the calendars that were checked, rather than just saying 'nothing'."""
     monkeypatch.setattr("waku.tools.google_calendar.is_connected", lambda h: True)
-    monkeypatch.setattr("waku.tools.google_calendar.list_google_events", lambda h, s, e, l: "No Google events found.")
+    monkeypatch.setattr(
+        "waku.tools.google_calendar.list_google_events",
+        lambda h, s, e, l: "No Google Calendar events between 2026-08-15 and 2026-08-15.",
+    )
     
     tool = make_list_tool(conn, home)
     result = tool.fn()
@@ -72,7 +75,7 @@ def test_list_events_empty_names_calendars_checked(conn, home, monkeypatch):
 
 
 def test_list_events_graceful_failure_of_one_source(conn, home, monkeypatch):
-    """One source failing still returns the other source's events rather than an error."""
+    """One failed source is disclosed while events from the other still appear."""
     seed_local(conn, "Local Only", "2026-08-16T09:00", "2026-08-16T10:00")
     
     monkeypatch.setattr("waku.tools.google_calendar.is_connected", lambda h: True)
@@ -81,10 +84,25 @@ def test_list_events_graceful_failure_of_one_source(conn, home, monkeypatch):
     tool = make_list_tool(conn, home)
     result = tool.fn()
     
-    # Should not include the google failure as a section
-    assert "Google Calendar unavailable" not in result 
+    assert "Google Calendar read failed" in result
+    assert "Google Calendar unavailable" not in result
     assert "From waku's local calendar" in result
     assert "Local Only: 2026-08-16T09:00 → 2026-08-16T10:00" in result
+
+
+def test_google_read_failure_is_never_reported_as_an_empty_calendar(conn, home, monkeypatch):
+    monkeypatch.setattr("waku.tools.google_calendar.is_connected", lambda h: True)
+    monkeypatch.setattr(
+        "waku.tools.google_calendar.list_google_events",
+        lambda h, s, e, l: "Google Calendar unavailable (TimeoutError: private detail)",
+    )
+
+    result = make_list_tool(conn, home).fn()
+
+    assert "Google Calendar read failed" in result
+    assert "Google Calendar status is unknown" in result
+    assert "No events found" not in result
+    assert "private detail" not in result
 
 
 def test_list_events_respects_date_boundaries(conn, home, monkeypatch):

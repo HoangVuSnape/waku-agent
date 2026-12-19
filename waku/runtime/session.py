@@ -73,7 +73,7 @@ class Session:
         # consolidation can tell a fact the turn read from one it learned
         self.retrieved = ""
 
-    def build_system(self, user_message: str, notify=None) -> str:
+    def build_system(self, user_message: str, notify=None, gate_model="") -> str:
         from datetime import datetime
 
         # The agent runs on your laptop, so it should know your laptop's clock.
@@ -100,7 +100,8 @@ class Session:
             # Hero moment #1: a cheap judge decides IF we retrieve at all —
             # default-on retrieval is slow and biases answers (see
             # memory/retrieval_gate.py for the why).
-            retrieved = self.memory.gated_retrieve(user_message, notify=notify)
+            opts = {"model": gate_model} if gate_model else {}
+            retrieved = self.memory.gated_retrieve(user_message, notify=notify, **opts)
             self.retrieved = retrieved
             if retrieved:
                 parts.append("\nRelevant memory:\n" + retrieved)

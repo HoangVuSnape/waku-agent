@@ -1,0 +1,71 @@
+:root { color-scheme: light dark; }
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--surface-bg);
+  color: var(--text-ink);
+  font-family: var(--face-sans);
+}
+main {
+  min-height: 100vh;
+  max-width: 42rem;
+  margin: 0 auto;
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+}
+header { display: flex; justify-content: space-between; align-items: center; }
+a { color: var(--text-ink); }
+section {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1.5rem;
+  text-align: center;
+}
+section.admin { align-items: flex-start; text-align: left; }
+section.admin .danger, .danger { color: var(--bad); font-weight: 700; }
+section.admin label { display: flex; gap: .75rem; align-items: center; }
+section.admin textarea {
+  width: 100%;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  padding: .75rem;
+  background: var(--surface-bg);
+  color: var(--text-ink);
+  font: var(--text-sm) var(--face-mono);
+}
+section.admin button {
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  padding: .75rem 1rem;
+  background: var(--surface-bg);
+  color: var(--text-ink);
+}
+h1 { font-family: var(--face-display); font-size: var(--text-2xl); }
+#transcript, #reply { font-size: var(--text-lg); line-height: 1.5; }
+#talk {
+  min-width: 9rem;
+  min-height: 9rem;
+  border: 2px solid var(--rule-hard);
+  border-radius: var(--shape-circle);
+  background: var(--surface-bg);
+  color: var(--text-ink);
+  font: 500 var(--text-base) var(--face-sans);
+  touch-action: manipulation;
+}
+#talk[aria-pressed="true"] { border-color: var(--bad); }
+#handsfree, #replay, #preview {
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  padding: .75rem 1rem;
+  background: var(--surface-bg);
+  color: var(--text-ink);
+  font: 500 var(--text-base) var(--face-sans);
+}
+#handsfree[aria-pressed="true"] { border-color: var(--bad); }
+#talk:disabled { opacity: .65; }
+footer { border-top: 1px solid var(--rule); padding-top: 1rem; color: var(--text-muted); font-size: var(--text-sm); }

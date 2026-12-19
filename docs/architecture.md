@@ -61,7 +61,7 @@ flowchart LR
   GW["Gateway<br/>cli · telegram · voice · dashboard"] --> WM["Working memory<br/>SOUL.md + memory + history"]
   WM --> LLM
   subgraph LOOP["The Loop — loop/agent.py"]
-    LLM["LLM"] -->|tool call| TOOLS["Tools<br/>create_event · list_events<br/>search_web · save_note · …"]
+    LLM["LLM"] -->|tool call| TOOLS["Tools<br/>create/edit/delete_event · list_events<br/>search_web · save_note · …"]
     TOOLS -->|result| LLM
   end
   LLM -->|reply| REPLY["Reply"] --> GW

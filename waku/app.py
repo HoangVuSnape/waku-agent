@@ -100,7 +100,13 @@ class Waku:
             # graph decides quick vs full, and any failure anywhere falls open
             # to the plain loop below (same fail-open rule as the retrieval gate).
             result = None
-            if self.settings.graph_workflows:
+            iris = source == "voice" and self.session.session_id == "iris"
+            iris_model = self.settings.iris_model if iris else ""
+            if iris:
+                from waku.gateway.iris_calendar import day_summary
+
+                result = day_summary(user_message, self.tools, notify, self.session.history)
+            if result is None and self.settings.graph_workflows:
                 try:
                     result = self._respond_via_graph(user_message, notify, stream)
                 except Exception as exc:
@@ -108,7 +114,8 @@ class Waku:
                                          "path": [], "error": repr(exc)})
                     result = None
             if result is None:
-                result = self._run_full_turn(user_message, notify, stream)
+                result = self._run_full_turn(
+                    user_message, notify, stream, iris_model)
 
             # Spec 007: a reply holding a research report sends the report to
             # Waku Memory and keeps only its first sentences in the chat. No
@@ -147,7 +154,7 @@ class Waku:
                 # which brain answered this turn — so a reopened thread (or a
                 # thread you switched models mid-way) shows it per card. A quick
                 # graph turn was answered by the small model; say so honestly.
-                "model": self.settings.small_model if quick else self.settings.model,
+                "model": self.settings.small_model if quick else result.reply_model or self.settings.model,
                 "provider": self.settings.provider,
                 # the card a reopened thread draws in place of the report
                 "report": report,
@@ -155,15 +162,23 @@ class Waku:
             row_id = self.session.add_exchange(user_message, result.reply,
                                                tool_calls=result.tool_calls,
                                                source=source, meta=meta)
+            # Iris can speak the persisted reply while the worker retains the turn lock.
+            if iris and observer:
+                observer("voice_reply", {"reply": result.reply})
             if self.memory is not None:
                 # Spec 009 B: a turn that saved a report keeps at most two
                 # facts, about the person; the findings stay in the report.
                 # A turn that answered from memory does not keep that memory
                 # again (2026-10-05: a recall turn re-saved five findings).
-                self.memory.maybe_consolidate(
-                    notify=notify, report=kept_report if report is not None else "",
-                    recalled=self._recalled(result))
-                self.memory.export_markdown()   # keep MEMORY.md in sync
+                try:
+                    self.memory.maybe_consolidate(
+                        notify=notify, report=kept_report if report is not None else "",
+                        recalled=self._recalled(result), **({"model": iris_model} if iris_model else {}))
+                    self.memory.export_markdown()
+                except Exception as exc:
+                    if not iris:
+                        raise
+                    log.error("Iris post-turn memory failed (%s)", type(exc).__name__)
 
             # Spec 011: the receipt, once consolidation has kept what it keeps.
             # It goes on the result (the `done` payload), into the stored
@@ -204,11 +219,11 @@ class Waku:
             self.memory.update_meta(row_id, meta)
         self.tracer.event("receipt", result.receipt)
 
-    def _run_full_turn(self, user_message: str, notify, stream: bool) -> LoopResult:
+    def _run_full_turn(self, user_message: str, notify, stream: bool, iris_model="") -> LoopResult:
         """The classic turn: assemble working memory, run THE loop. Extracted
         verbatim so the graph's full_agent node calls the SAME code as the
         flag-off default — loop-as-a-node can never drift from loop-as-default."""
-        system = self.session.build_system(user_message, notify=notify)
+        system = self.session.build_system(user_message, notify=notify, gate_model=iris_model)
         # Working memory is a bounded window: only the last N turns (2 rows
         # each) enter the prompt, so context/cost/latency stay flat no matter
         # how long the conversation runs. Older turns live in state.db and
@@ -229,7 +244,7 @@ class Waku:
 
         result = run_loop(
             client=self.client,
-            model=self.settings.model,
+            model=iris_model or self.settings.model,
             system=system,
             messages=messages,
             tools=self.tools,
@@ -242,6 +257,7 @@ class Waku:
             # read is cut to its opening (waku/loop/trim.py)
             trim=trim.chain(reports.shrink_read, trim.shrink_seen),
         )
+        result.reply_model = iris_model
         result.read_first, result.used = known.calls, known.used
         result.recalled = "\n".join(p for p in (self.session.retrieved, known.context) if p)
         return result
