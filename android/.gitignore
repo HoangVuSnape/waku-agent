@@ -1,0 +1,5 @@
+/out/
+/res/raw/*.wav
+*.jks
+*.apk
+/local.properties
