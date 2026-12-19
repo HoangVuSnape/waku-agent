@@ -7,6 +7,7 @@ imports from `lab/`, and `lab/` never ships to PyPI.
 
 | Topic | The question |
 |---|---|
+| [evaluate/](evaluate/README.md) | How well does local speech recognition handle the same Vietnamese and English recordings? |
 | [kimi-k3/](kimi-k3/README.md) | What makes Kimi K3 fast and cheap, and how does it do on Waku's own tasks? |
 | [pi-agent/](pi-agent/README.md) | Who owns an agent's context: the vendor, or you? |
 | [memory-native/](memory-native/README.md) | What do mem0, Zep, LangMem and Supabase do on their own terms, before any comparison with Waku? |

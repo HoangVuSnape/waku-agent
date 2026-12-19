@@ -1,0 +1,40 @@
+# Voice experiments
+
+Keep experiments and input files separate from the running assistant.
+
+## The question
+
+Which local recognizer preserves the wake phrase, names, times and negations on identical clips?
+
+## What we connect
+
+The offline reading sheet and CSV feed a standalone CPU benchmark. It never imports Waku, reads calendar data or calls the live voice endpoint.
+
+Verified against: faster-whisper 1.2.1, Linux x86-64, 2026-12-19
+
+## Run it
+
+Use a Python environment with faster-whisper 1.2.1 and a cached base model. Run from the repository root. The lab does not fetch weights.
+
+1. Open [the reading sheet](voice/iris-vivo.html) offline. Record each line separately in the phone recorder. Split a continuous recording before scoring.
+2. Create a private folder under voice/private and copy [the reference](voice/asr-reference.csv) into it as asr-reference.csv. Use the matching sheet and reference together. Name files V01.m4a, V02.wav and so on, or supply a filename column. Enter actual_spoken when the speaker differs from the script.
+3. Run the following pair using the same folder. On Windows use .venv/Scripts/python.exe in place of .venv/bin/python.
+
+```sh
+.venv/bin/python lab/evaluate/voice/benchmark.py lab/evaluate/voice/private --language auto --runs 2
+.venv/bin/python lab/evaluate/voice/benchmark.py lab/evaluate/voice/private --language vi --runs 2
+```
+
+Pass --model small for cached small weights. Use --split holdout only after choosing settings. Check the clip count before comparing runs. The first transcription is excluded from warm latency. The JSONL files contain private text. Keep them with the recordings. Word and character error rates preserve tones. Review critical fields manually.
+
+## What we found
+
+On an i5-6200U with two CPU threads, four repeats of a single synthetic English wake phrase gave warm medians of 2.33 s for auto and 1.21 s for forced Vietnamese. The latter changed one of two words. This smoke test cannot rank models for human speech.
+
+## Video angle
+
+Compare the same clip in both modes and show the effect of changing one word on wake detection.
+
+## Graduation
+
+Keep model choices here until the user reviews results on held-out Vivo clips. Any runtime change needs a separate decision and deterministic coverage.

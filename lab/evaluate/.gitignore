@@ -1,0 +1,9 @@
+private/
+__pycache__/
+*.wav
+*.m4a
+*.mp3
+*.ogg
+*.webm
+*.flac
+results-*.jsonl
