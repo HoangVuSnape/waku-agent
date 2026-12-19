@@ -2,13 +2,20 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
 
-async function main() {
+async function main(nano) {
+  let plays = 0;
   let greetingTest = false;
   const elements = new Map();
   const timers = new Map();
   let capture;
   const audio = {
     sampleRate: 16000,
+    state: "running",
+    decodeAudioData: async bytes => { assert.equal(bytes.byteLength, 1); return {}; },
+    createBufferSource: () => ({
+      connect() {}, disconnect() {},
+      start() { plays++; this.onended(); }
+    }),
     createMediaStreamSource: () => ({connect() {}}),
     createScriptProcessor: () => {
       capture = {connect() {}, disconnect() {}};
@@ -24,7 +31,7 @@ async function main() {
   let blockedPlayback = true;
   const spokenLanguages = [];
   const sandbox = vm.createContext({
-    AbortController, Blob, URLSearchParams, TextDecoder,
+    atob, AbortController, Blob, URLSearchParams, TextDecoder,
     location: {search: ""},
     window: {isSecureContext: true, addEventListener() {}},
     navigator: {onLine: true, mediaDevices: {
@@ -32,6 +39,7 @@ async function main() {
     }},
     document: {getElementById(id) {
       if (!elements.has(id)) elements.set(id, {
+        dataset: nano ? {nano: 'on', wav: 'YQ=='} : {},
         addEventListener(type, fn) { this[type] = fn; },
         setAttribute() {}
       });
@@ -68,6 +76,10 @@ async function main() {
       }
       if (path === "/api/iris/speech" && completeTurn) {
         speechRequests++;
+        if (nano) assert.equal(options.headers["X-Iris-Audio"], "nano");
+        if (nano && speechRequests === 1) {
+          return Promise.resolve({ok: true, json: async () => ({audio: 'YQ==', segments: []})});
+        }
         return Promise.resolve({ok: true, json: async () => ({segments: [
           {text: "Lịch ", lang: "vi-VN"}, {text: "sprint planning", lang: "en-US"}
         ]})});
@@ -85,6 +97,25 @@ async function main() {
   sandbox.window.speechSynthesis = sandbox.speechSynthesis;
   const handsfree = elements.get("handsfree");
   const status = elements.get("status");
+  if (nano) {
+    const preview = elements.get("preview");
+    assert.equal(preview.hidden, false);
+    await preview.click();
+    assert.equal(plays, 1);
+    completeTurn = true;
+    stallTranscription = false;
+    await talk.click();
+    await talk.click();
+    await elements.get("replay").click();
+    assert.equal(plays, 3);
+    assert.equal(speechRequests, 1);
+    assert.equal(elements.get("voice-source").textContent, "Trúc Ly · Nano");
+    blockedPlayback = false;
+    await sandbox.speakHandsfree("Đọc thử", new AbortController().signal);
+    assert.match(elements.get("voice-source").textContent, /dự phòng/);
+    assert.equal(spokenLanguages.length, 2);
+    return;
+  }
   await handsfree.click();
   await talk.click();
   assert.equal(handsfree.disabled, true);
@@ -147,4 +178,4 @@ async function main() {
   assert.equal(speechRequests, 1);
 }
 
-main().catch(error => { console.error(error); process.exitCode = 1; });
+main(false).then(() => main(true)).catch(error => { console.error(error); process.exitCode = 1; });

@@ -31,3 +31,10 @@ Ticket: [06 — Choose a voice on the Android speaker](../../.scratch/iris/issue
 - [x] Ten numbered dev clips for each of auto and vi with fixed replies. After the first clip, median ASR plus first 20 ms of PCM was 3.738 s and 2.634 s respectively. The slowest case was 8.127 s and 7.388 s. The separate model loads took 3.434 and 6.344 s for Nano plus 4.277 and 5.119 s for Whisper. The two wake transcripts were wrong in both modes.
 - [x] System CPU averaged 59.7% and 62.9% serial, 87.3% and 95.2% during four overlapping clips per mode. Peak sampled combined RSS was 939 MiB. Minimum available memory was 1368 MiB. System swap usage grew from 942 to 1283 MiB. No swap-out was observed in the short overlap phases. Both trial servers exited.
 - [ ] Time the actual phone from end of speech through routing and speaker onset. These fixed-response probes bypass the agent, tools and phone. They cannot verify correct replies or sustained load.
+
+## Linux integration, 2026-12-20
+
+- [x] Deployed VieNeu Rust 0.2.1 Nano with Trúc Ly on loopback. Waku opted in via WAKU_IRIS_NANO=1. The greeting matches the lab WAV byte for byte. The live endpoint returned 24 kHz mono audio in 2.91 and 1.95 seconds for two sample replies through Serve. Dashboard, admin and the direct synthesis path returned 404 through Serve.
+- [x] Mobile-size Chrome with a simulated microphone, transcript and answer played the real embedded greeting, live Nano reply and replay without page errors. Node exercised browser fallback and replay. Python covered timeout, invalid audio and unavailable service.
+- [x] Linux focused pytest passed 93 with 1 skipped. Windows passed 93 with one design-copy hash failure. The Windows CRLF token file matches the expected digest after LF normalization. The Linux copy matches unchanged. Ruff passed.
+- [ ] Verify on the physical Vivo. Services use detached processes and require restart after reboot. Start Nano with ~/.local/share/iris-nano/start.sh and retain WAKU_IRIS_NANO=1 when starting Waku.

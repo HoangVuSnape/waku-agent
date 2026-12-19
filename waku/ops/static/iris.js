@@ -22,6 +22,7 @@ function rememberIrisSpeech(text) {
 
 replayButton.addEventListener("click", async () => {
   if (!lastIrisSpeech || button.disabled || stream) return;
+  prepareNano();
   if (handsfreeStream) stopHandsfree();
   replayButton.disabled = button.disabled = handsfreeButton.disabled = true;
   try {
@@ -54,6 +55,7 @@ async function runIrisStage(label, timeoutMessage, milliseconds, run, controller
 }
 
 button.addEventListener("click", async () => {
+  prepareNano();
   if (stream) return finishRecording();
   await beginRecording();
 });
@@ -193,26 +195,90 @@ async function askIris(message, signal) {
   return answer;
 }
 
+const previewButton = document.getElementById("preview");
+const voiceSource = document.getElementById("voice-source");
+const nanoEnabled = previewButton.dataset?.nano === "on";
+let outputContext = null;
+
+function prepareNano() {
+  if (!nanoEnabled) return;
+  try {
+    if (!outputContext || outputContext.state === "closed") outputContext = new AudioContext();
+    if (outputContext.state === "suspended") outputContext.resume().catch(() => {});
+  } catch {
+    outputContext = null;
+  }
+}
+
+async function playNano(audio, signal) {
+  const bytes = Uint8Array.from(atob(audio), c => c.charCodeAt(0));
+  const buffer = await outputContext.decodeAudioData(bytes.buffer);
+  signal.throwIfAborted();
+  if (outputContext.state !== "running") throw new Error("Audio suspended");
+  const source = outputContext.createBufferSource();
+  source.buffer = buffer;
+  source.connect(outputContext.destination);
+  await new Promise((resolve, reject) => {
+    function finish() {
+      signal.removeEventListener("abort", cancel);
+      source.disconnect();
+      resolve();
+    }
+    function cancel() {
+      source.stop();
+      finish();
+    }
+    source.onended = finish;
+    signal.addEventListener("abort", cancel, {once: true});
+    try {
+      source.start();
+      voiceSource.textContent = "Trúc Ly · Nano";
+      window.performance?.mark("iris:segment_start");
+    } catch (error) {
+      signal.removeEventListener("abort", cancel);
+      source.disconnect();
+      reject(error);
+    }
+  });
+}
+
+async function playSpeech({audio, segments}, signal) {
+  signal.throwIfAborted();
+  window.performance?.mark("iris:tts_ready");
+  if (audio && outputContext) {
+    try {
+      await playNano(audio, signal);
+      return;
+    } catch {
+      signal.throwIfAborted();
+    }
+  }
+  if (nanoEnabled) voiceSource.textContent = "Giọng dự phòng của trình duyệt";
+  if (!window.speechSynthesis) throw new Error("Trình duyệt này không hỗ trợ phát giọng nói.");
+  const voices = speechSynthesis.getVoices();
+  speechSynthesis.cancel();
+  for (const segment of segments) await playIrisSegment(segment, voices, signal);
+}
+
 async function speak(text, signal) {
   window.performance?.mark("iris:tts_request");
-  if (!window.speechSynthesis) throw new Error("Trình duyệt này không hỗ trợ phát giọng nói.");
-  let segments = cachedIrisSpeech?.text === text ? cachedIrisSpeech.segments : null;
-  if (!segments) {
+  if (text === irisGreeting) return playGreeting(signal);
+  if (cachedIrisSpeech?.text !== text) {
     const response = await fetch("/api/iris/speech", {
       method: "POST",
-      headers: {"Content-Type": "application/json"},
+      headers: speechHeaders(),
       body: JSON.stringify({text, corrected: correctedSpeech}), signal
     });
     if (!response.ok) throw new Error("Chưa chuẩn bị được giọng đọc. Bạn có thể bấm nghe lại.");
-    ({segments} = await response.json());
-    cachedIrisSpeech = {text, segments};
+    cachedIrisSpeech = {text, ...await response.json()};
   }
-  window.performance?.mark("iris:tts_ready");
-  const voices = speechSynthesis.getVoices();
-  speechSynthesis.cancel();
-  for (const segment of segments) {
-    await playIrisSegment(segment, voices, signal);
-  }
+  await playSpeech(cachedIrisSpeech, signal);
+}
+
+function speechHeaders() {
+  const headers = {"Content-Type": "application/json"};
+  if (nanoEnabled) headers["X-Iris-Audio"] = "nano";
+  return headers;
 }
 
 function playIrisSegment(segment, voices, signal) {
@@ -271,10 +337,31 @@ function encodeWav(parts, rate) {
 
 const irisGreeting = "Chào anh Vũ, anh cần gì không?";
 
-function greetIris(controller) {
-  return runIrisStage(
-    "Đang chào", "Chưa phát được lời chào.", 10000,
-    signal => playIrisSegment({text: irisGreeting, lang: "vi-VN"},
-      speechSynthesis.getVoices(), signal), controller
-  );
+function playGreeting(signal) {
+  return playSpeech({
+    audio: nanoEnabled && previewButton.dataset.wav,
+    segments: [{text: irisGreeting, lang: "vi-VN"}]
+  }, signal);
 }
+
+function greetIris(controller) {
+  return runIrisStage("Đang chào", "Chưa phát được lời chào.", 10000, playGreeting, controller);
+}
+
+previewButton.hidden = !nanoEnabled;
+previewButton.addEventListener("click", async () => {
+  if (button.disabled || handsfreeButton.disabled || stream || handsfreeStream) {
+    statusLine.textContent = "Hãy dừng thu âm hoặc tắt nghe Hey Iris trước khi nghe thử.";
+    return;
+  }
+  prepareNano();
+  previewButton.disabled = button.disabled = handsfreeButton.disabled = true;
+  try {
+    await greetIris();
+    statusLine.textContent = "Sẵn sàng";
+  } catch (error) {
+    statusLine.textContent = error.message;
+  } finally {
+    previewButton.disabled = button.disabled = handsfreeButton.disabled = false;
+  }
+});

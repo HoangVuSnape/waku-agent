@@ -53,3 +53,30 @@ and [Google's certificate instructions](https://support.google.com/pixelphone/an
 This configuration has not been exercised on the user's Linux host or phone.
 Record the actual hostname, certificate trust, authentication result and route
 allowlist check in the Iris ticket log before marking phone access accepted.
+
+## Optional Trúc Ly voice on Linux
+
+Use the [VieNeu Rust 0.2.1 release](https://github.com/vuisme/VieNeu-TTS-Rust/releases/tag/v0.2.1)
+with the Nano preset pack. In its extracted directory run:
+
+```sh
+./vieneu download --model nano
+RAYON_NUM_THREADS=2 OMP_NUM_THREADS=2 ./vieneu serve --model nano --host 127.0.0.1 --port 18462 --idle-timeout 20
+```
+
+Keep this unauthenticated port on loopback. Only enable Waku after verifying
+that the trusted local service owns the port. Set `WAKU_IRIS_NANO=1` in the
+dashboard process environment and restart Waku. All other gateways keep their
+existing speech behavior. Unset this option and restart to disable it.
+
+For instant greeting playback place a short, non-private WAV file of Trúc Ly
+saying “Chào anh Vũ, anh cần gì không?” at `$WAKU_HOME/iris-truc-ly.wav`.
+Use a regular file up to 480000 bytes. The page embeds it on load. Reload
+the phone page after replacing it and tap “Nghe thử Trúc Ly”.
+
+For new replies the phone asks the existing speech endpoint for audio.
+Waku sends the spoken text to Nano, wraps 24 kHz mono PCM in WAV and returns
+the complete clip. The original transcript stays unchanged. Browser voices
+remain the fallback for missing audio, a busy or unavailable local service,
+or messages longer than 500 characters. The source label shows which voice
+played. The first synthesis after idle can include a model reload.

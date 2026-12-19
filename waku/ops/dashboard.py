@@ -1226,8 +1226,14 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/iris" or self.path.startswith("/iris?"):
-            self._send((STATIC / "iris.html").read_bytes(),
-                       "text/html; charset=utf-8", no_cache=True)
+            from waku.gateway import iris_nano
+
+            page = (STATIC / "iris.html").read_bytes()
+            if iris_nano.enabled():
+                greeting = iris_nano.greeting(load_settings().home)
+                page = page.replace(b'data-nano="off"', b'data-nano="on"')
+                page = page.replace(b'data-wav=""', b'data-wav="' + greeting + b'"')
+            self._send(page, "text/html; charset=utf-8", no_cache=True)
         elif self.path == "/iris/admin":
             self._send((STATIC / "iris-admin.html").read_bytes(),
                        "text/html; charset=utf-8", no_cache=True)
@@ -1377,6 +1383,12 @@ class Handler(BaseHTTPRequestHandler):
                 str(payload.get("text") or ""), load_settings().home,
                 corrected=bool(payload.get("corrected")),
             )}
+            if self.headers.get("X-Iris-Audio") == "nano":
+                from waku.gateway import iris_nano
+
+                audio = iris_nano.render("".join(part["text"] for part in out["segments"]))
+                if audio:
+                    out["audio"] = audio
             self._send(json.dumps(out).encode(), "application/json")
             return
         if self.path == "/api/iris/cancel":

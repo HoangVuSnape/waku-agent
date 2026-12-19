@@ -58,7 +58,7 @@ h1 { font-family: var(--face-display); font-size: var(--text-2xl); }
   touch-action: manipulation;
 }
 #talk[aria-pressed="true"] { border-color: var(--bad); }
-#handsfree, #replay {
+#handsfree, #replay, #preview {
   border: 1px solid var(--rule);
   border-radius: var(--radius);
   padding: .75rem 1rem;

@@ -29,6 +29,7 @@ handsfreeButton.addEventListener("click", async () => {
     return;
   }
   try {
+    prepareNano();
     button.disabled = true;
     handsfreeButton.disabled = true;
     handsfreeStream = await navigator.mediaDevices.getUserMedia({audio: true});
@@ -185,25 +186,17 @@ function armIrisFollowup() {
 
 async function speakHandsfree(text, signal) {
   window.performance?.mark("iris:tts_request");
-  if (!window.speechSynthesis) throw new Error("Trình duyệt này không hỗ trợ phát giọng nói.");
   const response = await fetch("/api/iris/speech", {
     method: "POST",
-    headers: {"Content-Type": "application/json"},
+    headers: speechHeaders(),
     body: JSON.stringify({text, corrected: handsfreeCorrectedSpeech}), signal
   });
   if (!response.ok) throw new Error("Chưa chuẩn bị được giọng đọc. Bạn có thể bấm nghe lại.");
-  const {segments} = await response.json();
+  cachedIrisSpeech = {text, ...await response.json()};
   if (signal.aborted) return;
-  cachedIrisSpeech = {text, segments};
-  window.performance?.mark("iris:tts_ready");
-  const voices = speechSynthesis.getVoices();
-  speechSynthesis.cancel();
   irisSpeaking = true;
   try {
-    for (const segment of segments) {
-      if (signal.aborted) return;
-      await playIrisSegment(segment, voices, signal);
-    }
+    await playSpeech(cachedIrisSpeech, signal);
   } finally {
     irisSpeaking = false;
   }
