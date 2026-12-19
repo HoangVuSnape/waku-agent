@@ -34,3 +34,13 @@ These probes stopped at wake recognition.
 Linux focused suite passed 95 checks and skipped the Node harness, which passed
 separately on Windows. Ruff passed. The Serve page returned the configured label
 and Chrome with a simulated mobile mic toggled listening on and off.
+
+## Chúc Ly trial
+
+The user replaced An An ơi with Chúc Ly ơi to avoid confusion with anh. Keep the Trúc Ly voice.
+
+Linux Nano to Whisper activated on Chúc Ly ơi alone and before a calendar
+question, plus Trúc Ly ơi. No wake on Anh ơi, An An ơi, a quoted name or
+a standalone question. Whisper transcribed lịch as lực even in the inline
+question. The Serve page and wake endpoint reflected the new phrase.
+The mixed spelling Chúc Ly oi missed. Vivo speech remains unverified.

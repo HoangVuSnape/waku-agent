@@ -86,12 +86,12 @@ played. The first synthesis after idle can include a model reload.
 Set these variables in the dashboard process before startup for the Vivo trial.
 
 ```sh
-export WAKU_WAKE_WORD="An An ơi,An An oi,Anh Anh ơi"
+export WAKU_WAKE_WORD="Chúc Ly ơi,Chuc Ly oi,Trúc Ly ơi,Truc Ly oi"
 export WAKU_WAKE_LANG=vi
-export WAKU_IRIS_WAKE_HINT="An An"
+export WAKU_IRIS_WAKE_HINT="Chúc Ly"
 ```
 
 The first phrase labels the button. The other phrases are optional aliases.
-Remove the last alias if it wakes on conversations. The language applies to
+Remove the Trúc Ly variants if they wake on conversations. The language applies to
 Iris recordings. Only standby audio gets the Whisper hint. Without these
 settings Iris keeps Hey Iris and Hey Irys with automatic language detection.
